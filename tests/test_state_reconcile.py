@@ -310,3 +310,17 @@ def test_ack_halt_can_clear_local_position_without_orders():
     bot._execute = lambda *a, **k: sold.append(1)
     bot.ack_halt(clear_position=True)
     assert bot.position is None and sold == [] and bot.manual_intervention == ""
+
+
+def test_legacy_position_keeps_its_saved_underlying_until_closed():
+    bot=Trader()
+    bot.settings["underlying"]="BANKNIFTY"
+    bot.settings["timeframe"]="15m"
+    pos=live_position()
+    pos["symbol"]="BANKNIFTY26DEC55000CE"
+    bot.position=pos
+    bot._persist()
+    restored=Trader()
+    assert restored.position is not None
+    assert restored.settings["underlying"]=="BANKNIFTY"
+    assert restored.settings["timeframe"]=="15m"
