@@ -1,23 +1,33 @@
-# VM ADX2 — Kotak Neo ADX/DI Auto-Trader (Python)
+# VMADX — Four independent NIFTY ADX spread strategies
 
-One-page dashboard and auto-trading bot. It reads NIFTY / BANKNIFTY / FINNIFTY candles, computes ADX(14), +DI, -DI and ATR(14), and **buys a CE or PE through Kotak Neo**, then manages the trade with an ATR trailing stop.
+VMADX reads completed NIFTY 50 five-minute candles from Kotak Neo, calculates Wilder ADX(14), +DI and −DI, and evaluates four independent option-spread strategy sets. Each set has its own position, entry/exit state, profit lock and re-entry history.
 
-> Paper mode is the default. Real orders need **3 explicit steps**: `ALLOW_LIVE=true` in `.env` → Kotak TOTP login → click **Enable LIVE** and type `LIVE`.
+**Execution is PAPER-only.** Kotak Neo is used for market data and option-instrument lookup. The four-set short-option lifecycle is not enabled for real orders. The dashboard deliberately blocks LIVE mode.
 
-## Strategy rules
-| | CE (bullish) | PE (bearish) |
-|---|---|---|
-| Trigger | +DI crosses above −DI | −DI crosses above +DI |
-| Filter | ADX between 20 and 35 **and** rising 2 candles, within 3 candles of the cross | same |
-| Order | BUY ATM CE (MIS, limit at LTP+2%) | BUY ATM PE (MIS, limit at LTP+2%) |
-| Initial SL | signal candle low (on spot) | signal candle high (on spot) |
-| Trailing SL | after +1×ATR move, trail 2×ATR from best price | same, mirrored |
-| Other exits | opposite DI cross, 15:15 square-off, manual Square off | same |
-| Risk | max 3 trades/day, max daily loss ₹3000, no entry after 14:45 | same |
+## Four strategy sets
 
-Everything above is editable from the dashboard. Signals use **closed candles only** (no repainting). One signal per crossover.
+| Set | Entry ADX pattern on last completed candle T | DI filter | Option legs |
+|---|---|---|---|
+| Type A CE | ADX(T) > 40; ADX(T) < ADX(T−1); ADX(T−1) > ADX(T−2) | +DI > −DI | Buy current eligible expiry CE at ATM + 1000; sell next later expiry CE at ATM + 200 |
+| Type B CE | 20 ≤ ADX(T) ≤ 30; ADX(T) > ADX(T−1); ADX(T−1) < ADX(T−2) | −DI > +DI | Same CE legs |
+| Type A PE | Same Type A ADX pattern | −DI > +DI | Buy current eligible expiry PE at ATM − 1000; sell next later expiry PE at ATM − 200 |
+| Type B PE | Same Type B ADX pattern | +DI > −DI | Same PE legs |
 
-Why the "cross window": at the exact candle where DI lines cross, ADX is almost never rising (in testing: 0 of 155 crosses on NIFTY 5m). Allowing the ADX confirmation up to 3 candles after the cross makes the rule tradable.
+ATM is the nearest 50-point NIFTY strike. Both legs must resolve to valid Kotak instruments with matching lot sizes and positive quotes. The nearest eligible expiry skips 0DTE; the short leg must have a strictly later expiry.
+
+## Exits and risk
+
+- Type A exit: ADX(T) > ADX(T−1) > ADX(T−2), with ADX(T−2) < ADX(T−3).
+- Type B exit: ADX(T) < ADX(T−1) < ADX(T−2), with ADX(T−2) > ADX(T−3).
+- User-defined spread result: `NET_PTS = (sell entry − sell LTP) − (buy entry − buy LTP)`.
+- Exit at NET_PTS ≤ −20, NET_PTS ≥ +60, the applicable ADX exit pattern, or the ratcheting profit lock.
+- Profit lock: first reaches 20 points → LOCK 10; every additional 10-point peak increase raises LOCK by 10. Exit when NET_PTS ≤ LOCK.
+- Entry window: 09:30 to before 15:00 IST. Scheduled square-off: 15:15 IST.
+- Four sets are independent; no legacy three-trades-per-day cap. Maximum simultaneous sets is controlled by the Risk Management panel.
+- Risk Management defaults: combined daily loss limit ₹3,000, five lots per new set, maximum four active sets, re-entry enabled, same-candle re-entry blocked.
+- Settings and open PAPER spread state are saved locally. Changing lots or active-set limits does not resize existing positions.
+
+The four sets use completed candles only; no forming-candle lookahead is intended.
 
 ## Setup (Windows)
 1. Install Python 3.10–3.12 and Git.
@@ -47,13 +57,12 @@ python app.py
 SDK: official `kotakneoapi` from PyPI ([Kotak-Neo/kotak-neo-python](https://github.com/Kotak-Neo/kotak-neo-python)), installed automatically from `requirements.txt`. The old `Kotak-neo-api-v2` GitHub package is archived and blocked by GitHub, so it is no longer used. If you installed it earlier, run `pip uninstall neo-api-client` first.
 
 ## Dashboard
-- Status pills: Paper/LIVE, bot on/off, Kotak connected, market open
-- Start / Stop / Refresh / **Square off** (kill switch)
-- Kotak TOTP login, Enable LIVE (typed confirmation), Kotak positions & order book
-- Live signal card: ADX, +DI, −DI, ATR, reason a signal fired or was rejected
-- Price chart + ADX/DI chart, open position with stop & TSL status, P&L
-- All strategy & risk settings, trade history, event log
-- Trades are saved to `logs/trades.csv`, full log in `logs/bot.log`
+- PAPER-only mode indicator, bot on/off, Kotak connection, market-open state and NIFTY spot.
+- Four separate strategy cards with each set's ADX(T…T−3), +DI/−DI, entry/exit state, option contracts, expiry, strikes, lots, NET_PTS, LOCK and open P&L.
+- Combined monitor: active sets, open option legs, unrealised spread P&L and daily P&L.
+- Risk Management panel: daily loss limit, lots per set, maximum active sets, re-entry and same-candle controls; settings persist locally.
+- Start / Stop / Refresh / Square off, Kotak login, positions/order-book view, trade history and event log.
+- Historical trades are saved to `logs/trades.csv`; full application log is in `logs/bot.log`.
 
 ## Backtest
 ```bash
@@ -67,22 +76,18 @@ Underlying points only, before costs. Treat backtest results as a sanity check, 
 pip install pytest && python -m pytest -q
 ```
 
-## Safety design
-- Default order type is **LIMIT at LTP ± buffer** (2%). Unfilled limit orders are cancelled: an unfilled entry is skipped, and an unfilled exit is retried with a wider LIMIT buffer. There is no MARKET-order fallback.
-- Live exits retry only after Kotak confirms a terminal rejection/cancellation with zero fill; partial fills retry only the remaining quantity. A transport error, missing order number, or failed order-status lookup is treated as an **unknown submission**: the bot stops, preserves the remaining position state, and requires manual verification in Kotak. It never sends another order merely because the network failed.
-- Live entry is aborted if the Kotak option lookup fails.
-- Can't switch modes while a position is open.
-- Dashboard binds to `127.0.0.1` only. Don't expose it to the internet.
-- `.env` is git-ignored. Never commit it.
+## Safety design and current execution boundary
+- The four-set engine submits simulated fills to the local PaperBroker at the observed Kotak LTP. It does not send orders to Kotak.
+- The long leg is simulated first; the short leg is opened only after the first fill is confirmed. If the second leg fails, the first is rolled back. Exit logic buys back the short leg before closing the long leg.
+- The multi-leg strategy engine is deliberately PAPER-only. The old single-long-option LIVE order path is not used by the four-set signal loop. The dashboard LIVE control is disabled and the API refuses to arm LIVE.
+- Paper fills do not model brokerage, taxes, bid/ask spread, slippage, partial fills, queue priority, market impact or liquidity.
+- The far-OTM long option may not fully hedge the nearer-to-ATM short option. A daily loss threshold is a software trigger, not a guaranteed maximum loss.
+- Open PAPER spread state and risk settings are written to the local atomic state file. On restart, the app remains stopped until the operator starts it again and Kotak market data is available.
+- Dashboard binds to `127.0.0.1` only. Do not expose it to the internet. `.env` is git-ignored; never commit it.
 
-## Known limitations — read before going live
-- Kotak candle-feed errors are reported explicitly; no alternate data provider is used. The stop is checked on completed candles, so a fast move can go past your stop before exit. Use 5m+ timeframes.
-- Kotak response field names (`pTrdSymbol`, `pExpiryDate`, `lLotSize`, `nOrdNo`, `ordSt`, `avgPrc`) are parsed defensively. **Do one 1-lot live test** and watch `logs/bot.log`; if the format differs, adjust `broker/kotak_neo.py`.
-- Lot sizes in `config.py` (NIFTY 65, BANKNIFTY 30, FINNIFTY 60) are overridden by Kotak's scrip data when logged in. Check them with the exchange.
-- Paper P&L without Kotak login is an estimate (spot move × 0.5 delta).
-- The PC must stay on and awake during market hours.
+**Before any LIVE release**, the engine still needs broker-side multi-leg order handling, partial/unknown-fill recovery, short-position reconciliation, margin checks, expiry/holiday verification, and failure-injection tests. Do not use this PAPER implementation for real-money orders.
 
-Options can lose 100% of premium. This is a tool, not financial advice. Paper-trade first.
+Options can lose the full premium, and short options can create losses beyond the premium received. This is a software testing tool, not investment advice.
 
 ## Real-time Kotak data (v2026.11.18-3)
 
