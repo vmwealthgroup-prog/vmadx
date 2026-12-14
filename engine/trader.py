@@ -399,6 +399,12 @@ class Trader:
             if clear_position and self.position:
                 sym = self.position.get("symbol")
                 self.position = None
+                self.settings["underlying"] = "NIFTY"
+                self.settings["timeframe"] = "5m"
+                self.settings["di_length"] = 14
+                self.settings["adx_length"] = 14
+                self.settings["atr_length"] = 14
+                self.settings["lot_size"] = int(config.UNDERLYINGS["NIFTY"]["lot"])
                 self.event(f"Local record of {sym} CLEARED by operator (no order sent)", "warn")
             self.manual_intervention = ""
             self.entries_paused = ""
