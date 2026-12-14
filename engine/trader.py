@@ -57,7 +57,10 @@ class Trader:
         self.live = False
         self.running = False
         self.thread = None
-        self.position = None
+        self.position = None  # legacy position restore compatibility
+        self.strategy_positions = {}
+        self.strategy_state = {k: {"last_entry_candle": None, "last_exit_candle": None, "traded_today": False} for k in STRATEGY_SPECS}
+        self.four_set_eval = {"sets": {}}
         self.trades = []
         self.events = deque(maxlen=200)
         self.last_eval = {}
@@ -153,6 +156,8 @@ class Trader:
             "manual_intervention": self.manual_intervention,
             "pnl_unknown": self.pnl_unknown,
             "position": self.position,
+            "strategy_positions": self.strategy_positions,
+            "strategy_state": self.strategy_state,
             "settings": self.settings,
             "risk_settings": self.risk_settings,
         }
@@ -553,7 +558,7 @@ class Trader:
             with self.lock:
                 # Keep running while a position is open, even after Stop: Stop is not Square Off.
                 # A manual_intervention halt means "send no more orders", so the loop ends then too.
-                keep = (self.running or bool(self.position)) and not self.manual_intervention
+                keep = (self.running or bool(self.position) or bool(self.strategy_positions)) and not self.manual_intervention
                 if not keep:
                     self.thread = None
                     break
@@ -680,6 +685,7 @@ class Trader:
             return
         self.update_spot()
         self._fetch_premium_quote()
+        self._fetch_strategy_quotes()
         with self.lock:
             self._tick_locked(ev, refresh_data, allow_entries)
 
@@ -736,6 +742,9 @@ class Trader:
                 update_trailing_stop(pos, ev["high"], ev["low"], ev["atr"], s)
                 self._persist()  # trailing stop moved
             return
+
+        self._tick_four_sets_locked(t, new_candle, allow_entries)
+        return
 
         if not allow_entries or not new_candle:
             return
