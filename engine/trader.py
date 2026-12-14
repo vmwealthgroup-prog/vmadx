@@ -772,41 +772,6 @@ class Trader:
             return
 
         self._tick_four_sets_locked(t, new_candle, allow_entries)
-        return
-
-        if not allow_entries or not new_candle:
-            return
-        if not ev.get("signal"):
-            self.event(f"ADX no entry: {ev.get('reason') or 'strategy returned no signal'}")
-            return
-        if not self.market_open(t):
-            return self.event(f"{ev['signal']} signal ignored: market closed")
-        if not (hhmm(s["trade_start"]) <= t.time() <= hhmm(s["no_new_entry_after"])):
-            return self.event(f"{ev['signal']} signal ignored: outside entry window")
-        if self.day_trades >= int(s["max_trades_per_day"]):
-            self.halted_reason = "Max trades per day reached"
-            return self.event(f"{ev['signal']} signal ignored: {self.halted_reason}", "warn")
-
-        block = self._entry_block_reason()
-        if block:
-            return self.event(f"{ev['signal']} signal ignored: {block}", "warn")
-
-        active_day_pnl = self.live_day_pnl if self.live else self.paper_day_pnl
-        self.day_pnl = active_day_pnl
-
-        if self.halted_reason.startswith("Max daily loss") or active_day_pnl <= -abs(float(s["max_daily_loss"])):
-            self.halted_reason = self.halted_reason or "Max daily loss reached"
-            return self.event(f"{ev['signal']} signal ignored: {self.halted_reason}", "warn")
-
-        age = self._signal_age_seconds(ev, t)
-        if age is not None and age > float(s.get("max_signal_age_sec", 90)):
-            return self.event(
-                f"{ev['signal']} signal ignored: stale ({age:.0f}s after its candle closed; "
-                f"limit {s.get('max_signal_age_sec', 90)}s)", "warn")
-        if self.live and not self._spot_fresh(30):
-            return self.event(f"{ev['signal']} LIVE entry blocked: underlying price feed is stale", "warn")
-
-        self.enter_position(ev)
 
 
     # ---------------- four independent NIFTY spread strategies ----------------
@@ -976,7 +941,7 @@ class Trader:
         combined = float(self.paper_day_pnl)+unreal
         self.day_pnl = combined
         limit = abs(float(self.risk_settings["daily_loss_limit"]))
-        if combined<=-limit and self.strategy_positions:
+        if combined<=-limit:
             self.halted_reason = "Combined daily loss limit reached"
             for key in list(self.strategy_positions):
                 self._exit_strategy_set(key,"Combined daily loss limit",candle)
@@ -1510,7 +1475,7 @@ class Trader:
                 "day_pnl": round(self.day_pnl, 2),
                 "paper_day_pnl": round(self.paper_day_pnl, 2),
                 "live_day_pnl": round(self.live_day_pnl, 2),
-                "combined_day_pnl": round(self.paper_day_pnl + self.live_day_pnl, 2),
+                "combined_day_pnl": round(self.day_pnl, 2),
                 "halted_reason": self.halted_reason,
                 "entries_paused": self.entries_paused, "manual_intervention": self.manual_intervention,
                 "pnl_unknown": self.pnl_unknown, "reconcile": self.reconcile_status,
