@@ -44,7 +44,7 @@ def test_paper_entry_and_exit_create_completed_orders(tmp_path, monkeypatch):
 
 
 def test_tick_routes_qualifying_signal_to_paper_broker(monkeypatch):
-    fixed_now = dt.datetime(2026, 12, 4, 10, 0, tzinfo=IST)
+    fixed_now = dt.datetime(2026, 12, 4, 10, 5, tzinfo=IST)
     monkeypatch.setattr(trader_module, "now_ist", lambda: fixed_now)
     bot = Trader()
     bot.kotak = type("FakeOptions", (), {
