@@ -983,6 +983,11 @@ class Trader:
             return
         if not allow_entries or not new_candle or not signals: return
         if not self.market_open(t) or not (dt.time(9,30)<=t.time()<dt.time(15,0)): return
+        signal_age = self._signal_age_seconds({"time": candle}, t) if candle else None
+        max_age = float(self.settings.get("max_signal_age_sec", 90))
+        if signal_age is not None and (signal_age < 0 or signal_age > max_age):
+            self.event(f"Four-set signal ignored: stale completed candle ({signal_age:.0f}s; limit {max_age:.0f}s)", "warn")
+            return
         block = self._entry_block_reason()
         if block:
             self.event("Four-set entries blocked: "+block,"warn")
