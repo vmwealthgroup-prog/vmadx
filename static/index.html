@@ -101,7 +101,7 @@ canvas{max-height:260px}
   <section class="card c12" id="riskPanel">
     <h2>Risk Management</h2>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-      <div><label for="risk_daily_loss_limit">Combined daily loss limit (₹)</label><input id="risk_daily_loss_limit" type="number" min="100" max="10000000" step="100"></div>
+      <div><label for="risk_daily_loss_limit">Daily loss limit (₹)</label><input id="risk_daily_loss_limit" type="number" min="100" max="10000000" step="100"></div>
       <div><label for="risk_lots_per_set">Lots per strategy set</label><input id="risk_lots_per_set" type="number" min="1" max="100" step="1"></div>
       <div><label for="risk_max_active_sets">Maximum active sets</label><select id="risk_max_active_sets"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
       <div><label for="risk_allow_reentry">Allow re-entry after exit</label><select id="risk_allow_reentry"><option value="true">Yes</option><option value="false">No</option></select></div>
@@ -112,7 +112,7 @@ canvas{max-height:260px}
       <button onclick="resetRiskSettings()">Reset to defaults</button>
       <span class="mut" id="riskSaved" style="font-size:12px"></span>
     </div>
-    <div class="warnbox">The daily loss limit and lots setting apply to the currently deployed engine. Maximum active sets and re-entry controls are saved for the four-set engine, but are not active until that engine is implemented and tested. Existing open positions are not resized by saving settings. PAPER remains the default; LIVE still requires the existing separate safeguards.</div>
+    <div class="warnbox">The daily loss limit applies to the current execution mode, and the lots setting applies to the current strategy. Maximum active sets and re-entry controls are saved for the four-set engine, but are not active until that engine is implemented and tested. Existing open positions are not resized by saving settings. PAPER remains the default; LIVE still requires the existing separate safeguards.</div>
   </section>
 
   <section class="card c12">
@@ -150,11 +150,11 @@ canvas{max-height:260px}
 const FIELDS=[["underlying","Underlying","sel"],["timeframe","Timeframe","tf"],["data_source","Data source","ds"],["adx_threshold","ADX min"],["adx_exit_zone","ADX max (exhaustion)"],
 ["adx_rise_bars","ADX rising bars"],["cross_window","Cross window (bars)"],["di_length","DI length"],["adx_length","ADX smoothing"],["atr_length","ATR length"],
 ["tsl_activation_atr","TSL activate (×ATR)"],["tsl_distance_atr","TSL distance (×ATR)"],["exit_on_di_reverse","Exit on DI reverse","bool"],
-["lots","Lots"],["lot_size","Lot size"],["strike_offset","Strike offset (0=ATM,-1=ITM)"],["expiry","Expiry DDMMMYYYY (blank=nearest)"],
-["max_trades_per_day","Max trades/day"],["max_daily_loss","Max daily loss ₹"],["trade_start","Entry from"],["no_new_entry_after","No entry after"],
+["lot_size","Lot size"],["strike_offset","Strike offset (0=ATM,-1=ITM)"],["expiry","Expiry DDMMMYYYY (blank=nearest)"],
+["max_trades_per_day","Max trades/day"],["trade_start","Entry from"],["no_new_entry_after","No entry after"],
 ["square_off_time","Square-off time"],["poll_seconds","Poll seconds"],["limit_buffer_pct","Limit buffer % (no market orders)"],["paper_delta","Paper delta est."],
 ["intrabar_stop","Intrabar stop (live price)","bool"],["stop_confirm_ticks","Stop confirm ticks"],["max_signal_age_sec","Max signal age (s)"],
-["min_days_to_expiry","Min days to expiry (1=no 0DTE)"],["risk_per_trade_rs","Risk per trade ₹ (0=fixed lots)"],["max_lots","Max lots"],
+["min_days_to_expiry","Min days to expiry (1=no 0DTE)"],["risk_per_trade_rs","Risk per trade ₹ (0=fixed lots)"],
 ["max_premium_outlay_rs","Max premium outlay ₹ (0=off)"],["reconcile_every_sec","Reconcile every (s)"]];
 let built=false,S={},cP,cA;
 const $=id=>document.getElementById(id);

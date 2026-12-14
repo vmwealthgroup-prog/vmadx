@@ -51,16 +51,25 @@ def test_risk_settings_reject_unsafe_values(monkeypatch):
     assert trader.risk_settings == before
 
 
-def test_risk_settings_api_requires_csrf_token_and_returns_saved_values():
+def test_risk_settings_api_requires_csrf_token_and_returns_saved_values(monkeypatch):
+    trader = app_module.trader
+    original = dict(trader.risk_settings)
+    monkeypatch.setattr(trader, "_persist", lambda: None)
     client = TestClient(app_module.app, base_url="http://127.0.0.1:8000")
-    assert client.get("/api/risk-settings").status_code == 200
-    denied = client.post("/api/risk-settings", json={"daily_loss_limit": 3500})
-    assert denied.status_code == 403
-    response = client.post(
-        "/api/risk-settings",
-        json={"daily_loss_limit": 3500},
-        headers={"X-VMADX-Token": TOKEN},
-    )
-    assert response.status_code == 200
-    assert response.json()["ok"] is True
-    assert response.json()["settings"]["daily_loss_limit"] == 3500.0
+    try:
+        assert client.get("/api/risk-settings").status_code == 200
+        denied = client.post("/api/risk-settings", json={"daily_loss_limit": 3500})
+        assert denied.status_code == 403
+        response = client.post(
+            "/api/risk-settings",
+            json={"daily_loss_limit": 3500},
+            headers={"X-VMADX-Token": TOKEN},
+        )
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+        assert response.json()["settings"]["daily_loss_limit"] == 3500.0
+    finally:
+        trader.risk_settings = original
+        trader.settings["max_daily_loss"] = original["daily_loss_limit"]
+        trader.settings["lots"] = original["lots_per_set"]
+        trader.settings["max_lots"] = original["lots_per_set"]
