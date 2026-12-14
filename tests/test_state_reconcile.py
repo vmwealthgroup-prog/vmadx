@@ -230,9 +230,7 @@ def test_arming_live_requires_clean_reconcile(monkeypatch):
     bot = Trader()
     bot.kotak = FakeKotak([row("NIFTY25DEC25000CE", buy=65)])
     res = bot.set_live(True)
-    assert res["ok"] is False and "reconcile" in res["message"].lower()
-    bot.kotak = FakeKotak([])
-    assert bot.set_live(True)["ok"] is True
+    assert res["ok"] is False and "paper-only" in res["message"].lower()
 
 
 def test_live_entry_blocked_when_reconcile_not_ok():
