@@ -91,6 +91,7 @@ class Trader:
         self._spot_ts = 0.0
         self._last_data_refresh = 0.0
         self._premium_quote_ts = 0.0
+        self._strategy_quote_ts = 0.0
 
         # Safety state. Any of these blocks NEW entries; manual_intervention also
         # stops the bot from sending any further orders until acknowledged.
@@ -873,6 +874,9 @@ class Trader:
             return False
 
     def _fetch_strategy_quotes(self):
+        if time.monotonic() - self._strategy_quote_ts < 3.0:
+            return
+        self._strategy_quote_ts = time.monotonic()
         with self.lock:
             legs = [(k,side,dict(p[side+"_leg"])) for k,p in self.strategy_positions.items()
                     for side in ("buy","sell") if int(p[side+"_leg"].get("open_qty") or 0)>0]
@@ -942,19 +946,24 @@ class Trader:
                 "closed":closed,"failed":failed}
 
     def _tick_four_sets_locked(self,t,new_candle,allow_entries):
+        if self.manual_intervention:
+            return
         signals = (self.four_set_eval or {}).get("sets") or {}
         candle = (self.four_set_eval or {}).get("candle_time")
         for key in list(self.strategy_positions):
             p = self.strategy_positions.get(key)
             if not p: continue
             sig = signals.get(key,{})
+            if t.time()>=hhmm(self.settings["square_off_time"]):
+                self._exit_strategy_set(key,"Time square-off",candle)
+                continue
             if p.get("quote_stale"):
                 if new_candle and sig.get("exit_signal"):
                     self.event(f"{key} ADX exit waiting: option quote unavailable","error")
                 continue
             net = float(p.get("net_pts") or 0)
-            if t.time()>=hhmm(self.settings["square_off_time"]):
-                self._exit_strategy_set(key,"Time square-off",candle)
+            if False:
+                pass
             elif new_candle and sig.get("exit_signal"):
                 self._exit_strategy_set(key,f"ADX Type {p['adx_type']} exit pattern",candle)
             elif net<=-20:
