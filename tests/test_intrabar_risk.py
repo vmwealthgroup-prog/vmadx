@@ -5,6 +5,25 @@ import engine.trader as trader_module
 from engine.trader import IST, Trader
 from tests.test_state_reconcile import sig
 
+class FakeSpreadOptions:
+    logged_in = True
+    def start_index_feed(self, name):
+        return None
+    def find_option(self, underlying, strike, opt_type, expiry="", min_days=0):
+        expiry_date = dt.date(2026, 12, 10) if min_days <= 6 else dt.date(2026, 12, 17)
+        return {"trading_symbol": f"NIFTY{expiry_date:%d%b%y}{strike}{opt_type}",
+                "token": str(strike), "lot_size": 65, "expiry_date": expiry_date.isoformat()}
+    def ltp(self, token):
+        return 100.0 if str(token) in ("26000", "24000") else 50.0
+
+
+def qualifying_four_set(candle="2026-12-04 10:00:00+05:30"):
+    return {"candle_time": candle, "sets": {
+        "A_CE": {"key":"A_CE","name":"Type A CE","adx_type":"A","option_type":"CE",
+                "entry_signal":True,"exit_signal":False,"candle_time":candle}
+    }}
+
+
 
 def at(monkeypatch, hh, mm):
     fixed = dt.datetime(2026, 12, 4, hh, mm, tzinfo=IST)
@@ -150,19 +169,26 @@ def test_stale_signal_after_restart_is_ignored(monkeypatch):
     bot = Trader()
     e = {**sig(), "time": "2026-12-04 10:00:00+05:30"}
     bot.refresh_data = lambda: e
+    bot.four_set_eval = qualifying_four_set(e["time"])
     bot.update_spot = lambda **k: None
     bot.tick(refresh_data=True)
-    assert bot.position is None
-    assert any("stale" in x["msg"] for x in bot.events)
+    assert bot.position is None and bot.strategy_positions == {}
+    assert any("stale" in x["msg"].lower() for x in bot.events)
 
 
 def test_fresh_signal_is_accepted(monkeypatch):
     at(monkeypatch, 10, 5)                                       # candle just closed at 10:05
     bot = Trader()
-    bot.refresh_data = lambda: {**sig(), "time": "2026-12-04 10:00:00+05:30"}
+    bot.kotak = FakeSpreadOptions()
+    bot.spot, bot.spot_obs_ts = 25000.0, time.time()
+    e = {**sig(), "time": "2026-12-04 10:00:00+05:30"}
+    bot.refresh_data = lambda: e
+    bot.four_set_eval = qualifying_four_set(e["time"])
     bot.update_spot = lambda **k: None
     bot.tick(refresh_data=True)
-    assert bot.position is not None
+    assert bot.position is None
+    assert bot.strategy_positions["A_CE"]["mode"] == "PAPER"
+    assert bot.strategy_positions["A_CE"]["qty"] == 325
 
 
 def test_live_entry_blocked_when_price_feed_stale(monkeypatch):
@@ -170,8 +196,10 @@ def test_live_entry_blocked_when_price_feed_stale(monkeypatch):
     bot = Trader()
     bot.live = True
     bot.spot, bot.spot_obs_ts = 25000.0, time.time() - 120
-    bot.refresh_data = lambda: {**sig(), "time": "2026-12-04 10:00:00+05:30"}
+    e = {**sig(), "time": "2026-12-04 10:00:00+05:30"}
+    bot.refresh_data = lambda: e
+    bot.four_set_eval = qualifying_four_set(e["time"])
     bot.update_spot = lambda **k: None
     bot.tick(refresh_data=True)
-    assert bot.position is None
-    assert any("feed is stale" in x["msg"] for x in bot.events)
+    assert bot.position is None and bot.strategy_positions == {}
+    assert any("PAPER-only" in x["msg"] for x in bot.events)
