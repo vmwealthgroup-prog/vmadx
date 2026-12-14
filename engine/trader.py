@@ -252,6 +252,20 @@ class Trader:
             except (TypeError, ValueError):
                 pass
 
+        saved_positions = data.get("strategy_positions")
+        if isinstance(saved_positions, dict):
+            for key, saved_pos in saved_positions.items():
+                if key in STRATEGY_SPECS and isinstance(saved_pos, dict) and saved_pos.get("buy_leg") and saved_pos.get("sell_leg"):
+                    saved_pos["restored"] = True
+                    self.strategy_positions[key] = saved_pos
+        saved_strategy_state = data.get("strategy_state")
+        if isinstance(saved_strategy_state, dict):
+            for key in STRATEGY_SPECS:
+                saved = saved_strategy_state.get(key)
+                if isinstance(saved, dict):
+                    self.strategy_state[key]["last_entry_candle"] = saved.get("last_entry_candle")
+                    self.strategy_state[key]["last_exit_candle"] = saved.get("last_exit_candle")
+                    self.strategy_state[key]["traded_today"] = bool(saved.get("traded_today")) if same_day else False
         pos = data.get("position")
         if isinstance(pos, dict) and pos.get("symbol") and int(pos.get("qty") or 0) > 0:
             pos["restored"] = True
@@ -404,6 +418,8 @@ class Trader:
         if d != self.day:
             self.day = d
             self.day_trades = 0
+            for state in self.strategy_state.values():
+                state["traded_today"] = False
             self.paper_day_pnl = 0.0
             self.live_day_pnl = 0.0
             self.day_pnl = 0.0
@@ -670,6 +686,14 @@ class Trader:
             for i, r in tail.iterrows()
         ]
         self.last_eval = ev
+        try:
+            self.four_set_eval = evaluate_four_sets(
+                df, di_length=int(s.get("di_length", 14)),
+                adx_length=int(s.get("adx_length", 14)), atr_length=int(s.get("atr_length", 14)),
+            )
+        except Exception as exc:
+            self.four_set_eval = {"sets": {}, "error": str(exc)}
+            self.event(f"Four-set indicator evaluation failed: {exc}", "error")
         return ev
 
     def tick(self, refresh_data: bool = True, allow_entries: bool = True):
