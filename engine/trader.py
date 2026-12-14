@@ -23,6 +23,7 @@ from engine.sizing import compute_lots
 from broker.paper import PaperBroker
 from data.candles import MINUTES, closed_only
 from strategy.adx_strategy import evaluate, get_gap_aware_exit_price, stop_hit, update_trailing_stop
+from strategy.four_set_strategy import evaluate_four_sets, STRATEGY_SPECS, net_points, update_profit_lock
 
 log = logging.getLogger("engine")
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
