@@ -186,7 +186,8 @@ def squareoff_strategy(body: dict = Body(...)):
     key = str(body.get("strategy", "")).strip().upper()
     if key not in ("A_CE", "B_CE", "A_PE", "B_PE"):
         return {"ok": False, "message": "Unknown strategy set"}
-    ok = trader._exit_strategy_set(key, "Manual set square-off", trader.four_set_eval.get("candle_time"))
+    with trader.lock:
+        ok = trader._exit_strategy_set(key, "Manual set square-off", trader.four_set_eval.get("candle_time"))
     return {"ok": ok, "message": "Strategy set exited" if ok else "Exit incomplete; check the event log"}
 
 
