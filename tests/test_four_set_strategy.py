@@ -114,12 +114,16 @@ def test_four_set_positions_and_reentry_state_survive_restart():
     }
     bot.strategy_state["A_CE"]["last_entry_candle"]="2026-12-14 10:00"
     bot.strategy_state["A_CE"]["traded_today"]=True
+    bot.settings["underlying"]="BANKNIFTY"
+    bot.settings["timeframe"]="15m"
     bot._persist()
     restored=Trader()
     assert restored.strategy_positions["A_CE"]["restored"] is True
     assert restored.strategy_state["A_CE"]["traded_today"] is True
     assert restored.strategy_state["A_CE"]["last_entry_candle"]=="2026-12-14 10:00"
     assert restored.running is False
+    assert restored.settings["underlying"]=="NIFTY"
+    assert restored.settings["timeframe"]=="5m"
 
 
 def test_four_set_daily_loss_uses_realised_plus_open_spread_pnl():
