@@ -922,6 +922,10 @@ class Trader:
             p = self.strategy_positions.get(key)
             if not p: continue
             sig = signals.get(key,{})
+            entry_day = str(p.get("entry_time") or "")[:10]
+            if p.get("restored") and entry_day and entry_day != t.date().isoformat():
+                self._exit_strategy_set(key,"Prior-day restored spread - forced close",candle)
+                continue
             if t.time()>=hhmm(self.settings["square_off_time"]):
                 self._exit_strategy_set(key,"Time square-off",candle)
                 continue
