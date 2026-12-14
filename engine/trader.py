@@ -26,6 +26,14 @@ from strategy.adx_strategy import evaluate, get_gap_aware_exit_price, stop_hit, 
 
 log = logging.getLogger("engine")
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+RISK_DEFAULTS = {
+    "daily_loss_limit": 3000.0,
+    "lots_per_set": 5,
+    "max_active_sets": 4,
+    "allow_reentry": True,
+    "block_same_candle_reentry": True,
+}
 TRADES_CSV = os.path.join("logs", "trades.csv")
 
 
@@ -42,6 +50,7 @@ class Trader:
     def __init__(self):
         self.lock = threading.RLock()
         self.settings = dict(config.DEFAULT_SETTINGS)
+        self.risk_settings = dict(RISK_DEFAULTS)
         self.kotak = KotakNeo(config.KOTAK)
         self.paper = PaperBroker()
         self.live = False
@@ -144,6 +153,7 @@ class Trader:
             "pnl_unknown": self.pnl_unknown,
             "position": self.position,
             "settings": self.settings,
+            "risk_settings": self.risk_settings,
         }
 
     def _persist(self):
@@ -200,6 +210,41 @@ class Trader:
                     ok = False
                 if ok:
                     self.settings[key] = value
+
+
+        saved_risk = data.get("risk_settings")
+        if isinstance(saved_risk, dict):
+            for key, default in RISK_DEFAULTS.items():
+                value = saved_risk.get(key, default)
+                if isinstance(default, bool):
+                    valid = isinstance(value, bool)
+                elif isinstance(default, int):
+                    valid = isinstance(value, int) and not isinstance(value, bool)
+                else:
+                    valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+                    value = float(value) if valid else default
+                if key == "daily_loss_limit":
+                    valid = valid and 100 <= value <= 10_000_000
+                elif key == "lots_per_set":
+                    valid = valid and 1 <= value <= 100
+                elif key == "max_active_sets":
+                    valid = valid and 1 <= value <= 4
+                if valid:
+                    self.risk_settings[key] = value
+        else:
+            # Migrate older state files that predate the dedicated risk-settings object.
+            try:
+                legacy_loss = float(self.settings.get("max_daily_loss", RISK_DEFAULTS["daily_loss_limit"]))
+                if math.isfinite(legacy_loss) and 100 <= legacy_loss <= 10_000_000:
+                    self.risk_settings["daily_loss_limit"] = legacy_loss
+            except (TypeError, ValueError):
+                pass
+            try:
+                legacy_lots = int(self.settings.get("lots", RISK_DEFAULTS["lots_per_set"]))
+                if 1 <= legacy_lots <= 100:
+                    self.risk_settings["lots_per_set"] = legacy_lots
+            except (TypeError, ValueError):
+                pass
 
         pos = data.get("position")
         if isinstance(pos, dict) and pos.get("symbol") and int(pos.get("qty") or 0) > 0:
@@ -447,6 +492,57 @@ class Trader:
                 self.start_market_feed()
             self.event("Settings updated")
             self._persist()
+
+
+    def update_risk_settings(self, new: dict, reset: bool = False) -> dict:
+        """Validate and persist operator-editable risk controls."""
+        if not isinstance(new, dict):
+            raise TypeError("settings must be an object")
+        allowed = set(RISK_DEFAULTS)
+        unknown = set(new) - allowed
+        if unknown:
+            raise ValueError("unknown field(s): " + ", ".join(sorted(unknown)))
+        with self.lock:
+            candidate = dict(RISK_DEFAULTS if reset else self.risk_settings)
+            if not reset:
+                for key, value in new.items():
+                    default = RISK_DEFAULTS[key]
+                    if isinstance(default, bool):
+                        if isinstance(value, bool):
+                            candidate[key] = value
+                        elif isinstance(value, str) and value.lower() in ("true", "false"):
+                            candidate[key] = value.lower() == "true"
+                        else:
+                            raise ValueError(f"{key} must be true or false")
+                    elif isinstance(default, int):
+                        try:
+                            number = int(value)
+                        except (TypeError, ValueError) as exc:
+                            raise ValueError(f"{key} must be a whole number") from exc
+                        if isinstance(value, bool) or str(value).strip() != str(number):
+                            raise ValueError(f"{key} must be a whole number")
+                        candidate[key] = number
+                    else:
+                        try:
+                            number = float(value)
+                        except (TypeError, ValueError) as exc:
+                            raise ValueError(f"{key} must be numeric") from exc
+                        if not math.isfinite(number) or not 100 <= number <= 10_000_000:
+                            raise ValueError("daily_loss_limit must be between ₹100 and ₹10,000,000")
+                        candidate[key] = number
+            if not 1 <= candidate["lots_per_set"] <= 100:
+                raise ValueError("lots_per_set must be between 1 and 100")
+            if not 1 <= candidate["max_active_sets"] <= 4:
+                raise ValueError("max_active_sets must be between 1 and 4")
+            self.risk_settings = candidate
+            # These controls govern the currently deployed single-position engine.
+            # Multi-set and re-entry controls are persisted for the future four-set engine.
+            self.settings["max_daily_loss"] = candidate["daily_loss_limit"]
+            self.settings["lots"] = candidate["lots_per_set"]
+            self.settings["max_lots"] = candidate["lots_per_set"]
+            self.event("Risk management settings saved")
+            self._persist()
+            return dict(self.risk_settings)
 
     # ---------------- main loop ----------------
     def _loop(self):
@@ -1160,7 +1256,8 @@ class Trader:
                 "running": self.running, "live": self.live, "execution_mode": "LIVE" if self.live else "PAPER",
                 "allow_live": config.ALLOW_LIVE,
                 "kotak_logged_in": self.kotak.logged_in, "kotak_error": self.kotak.last_error,
-                "settings": self.settings, "underlyings": list(config.UNDERLYINGS.keys()),
+                "settings": self.settings, "risk_settings": self.risk_settings,
+                "underlyings": list(config.UNDERLYINGS.keys()),
                 "signal": self.last_eval, "position": self.position, "trades": self.trades[:50],
                 "paper_trades": self.paper_trades[:50], "live_trades": self.live_trades[:50],
                 "events": list(self.events)[:80], "day_trades": self.day_trades,

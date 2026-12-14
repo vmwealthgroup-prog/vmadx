@@ -110,6 +110,21 @@ def settings(body: dict = Body(...)):
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "message": f"Invalid setting: {e}"}
 
+@app.get("/api/risk-settings")
+def get_risk_settings():
+    return {"ok": True, "settings": dict(trader.risk_settings)}
+
+
+@app.post("/api/risk-settings")
+def save_risk_settings(body: dict = Body(...)):
+    try:
+        reset = body.get("reset") is True
+        values = {k: v for k, v in body.items() if k != "reset"}
+        saved = trader.update_risk_settings(values, reset=reset)
+        return {"ok": True, "message": "Risk settings saved" if not reset else "Risk settings reset to defaults", "settings": saved}
+    except (TypeError, ValueError) as e:
+        return {"ok": False, "message": f"Invalid risk setting: {e}"}
+
 
 @app.post("/api/login")
 def login(body: dict = Body(default={})):
