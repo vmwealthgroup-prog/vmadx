@@ -267,14 +267,6 @@ class Trader:
                     self.strategy_state[key]["last_entry_candle"] = saved.get("last_entry_candle")
                     self.strategy_state[key]["last_exit_candle"] = saved.get("last_exit_candle")
                     self.strategy_state[key]["traded_today"] = bool(saved.get("traded_today")) if same_day else False
-        # Migrate old dashboard preferences to the fixed NIFTY 5-minute strategy contract.
-        self.settings["underlying"] = "NIFTY"
-        self.settings["timeframe"] = "5m"
-        self.settings["di_length"] = 14
-        self.settings["adx_length"] = 14
-        self.settings["atr_length"] = 14
-        self.settings["lot_size"] = int(config.UNDERLYINGS["NIFTY"]["lot"])
-
         pos = data.get("position")
         if isinstance(pos, dict) and pos.get("symbol") and int(pos.get("qty") or 0) > 0:
             pos["restored"] = True
@@ -287,6 +279,15 @@ class Trader:
             )
             if not same_day and not self.entries_paused:
                 self.entries_paused = "Position from a previous day was restored - verify with broker"
+
+        if self.position is None:
+            # No legacy single-leg position remains to protect; enforce the new fixed strategy contract.
+            self.settings["underlying"] = "NIFTY"
+            self.settings["timeframe"] = "5m"
+            self.settings["di_length"] = 14
+            self.settings["adx_length"] = 14
+            self.settings["atr_length"] = 14
+            self.settings["lot_size"] = int(config.UNDERLYINGS["NIFTY"]["lot"])
 
     # ---------------- broker reconciliation (read-only) ----------------
     def reconcile(self, reason: str = "") -> dict:
@@ -1321,6 +1322,13 @@ class Trader:
                 self.paper_day_pnl += pnl
             self.day_pnl = self.paper_day_pnl
         self.position = None
+        # Once a legacy single-leg position is closed, switch the next entries to the fixed NIFTY engine.
+        self.settings["underlying"] = "NIFTY"
+        self.settings["timeframe"] = "5m"
+        self.settings["di_length"] = 14
+        self.settings["adx_length"] = 14
+        self.settings["atr_length"] = 14
+        self.settings["lot_size"] = int(config.UNDERLYINGS["NIFTY"]["lot"])
         self._save_trade(trade)
         self._persist()
         return trade
