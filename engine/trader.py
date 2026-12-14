@@ -962,9 +962,7 @@ class Trader:
                     self.event(f"{key} ADX exit waiting: option quote unavailable","error")
                 continue
             net = float(p.get("net_pts") or 0)
-            if False:
-                pass
-            elif new_candle and sig.get("exit_signal"):
+            if new_candle and sig.get("exit_signal"):
                 self._exit_strategy_set(key,f"ADX Type {p['adx_type']} exit pattern",candle)
             elif net<=-20:
                 self._exit_strategy_set(key,"NET_PTS stop (-20)",candle)
