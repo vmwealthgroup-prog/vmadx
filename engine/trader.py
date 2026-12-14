@@ -902,15 +902,16 @@ class Trader:
         return True
 
     def square_off_all(self,reason="Manual square-off"):
-        closed, failed = [], []
-        for key in list(self.strategy_positions):
-            target = closed if self._exit_strategy_set(key,reason,self.four_set_eval.get("candle_time")) else failed
-            target.append(key)
-        if self.position:
-            res = self.exit_position(reason)
-            if not res.get("ok"): failed.append("legacy")
-        return {"ok":not failed,"message":f"Closed {len(closed)} strategy set(s)" if not failed else "Exit incomplete: "+", ".join(failed),
-                "closed":closed,"failed":failed}
+        with self.lock:
+            closed, failed = [], []
+            for key in list(self.strategy_positions):
+                target = closed if self._exit_strategy_set(key,reason,self.four_set_eval.get("candle_time")) else failed
+                target.append(key)
+            if self.position:
+                res = self.exit_position(reason)
+                if not res.get("ok"): failed.append("legacy")
+            return {"ok":not failed,"message":f"Closed {len(closed)} strategy set(s)" if not failed else "Exit incomplete: "+", ".join(failed),
+                    "closed":closed,"failed":failed}
 
     def _tick_four_sets_locked(self,t,new_candle,allow_entries):
         if self.manual_intervention:
