@@ -162,3 +162,21 @@ def test_four_set_settings_cannot_switch_underlying_or_timeframe():
         bot.update_settings({"underlying":"BANKNIFTY"})
     with pytest.raises(ValueError,match="5-minute"):
         bot.update_settings({"timeframe":"15m"})
+
+
+def test_restored_prior_day_spread_is_forced_closed_before_new_entries():
+    import datetime as dt
+    from engine.trader import IST, Trader
+    bot=Trader()
+    bot.strategy_positions["A_PE"]={"key":"A_PE","restored":True,"entry_time":"2026-12-11T14:00:00+05:30",
+        "net_pts":3,"pnl":195,"quote_stale":False,"buy_leg":{"open_qty":65},"sell_leg":{"open_qty":65}}
+    closed=[]
+    def close(key,reason,candle=None):
+        closed.append((key,reason))
+        bot.strategy_positions.pop(key,None)
+        return True
+    bot._exit_strategy_set=close
+    bot.four_set_eval={"sets":{},"candle_time":"2026-12-14 10:00"}
+    bot._tick_four_sets_locked(dt.datetime(2026,12,14,10,5,tzinfo=IST),False,False)
+    assert closed==[("A_PE","Prior-day restored spread - forced close")]
+    assert not bot.strategy_positions
