@@ -468,7 +468,7 @@ class Trader:
             self.running = False
             if self.position or self.strategy_positions:
                 self.event("Bot STOPPED for new entries. Open positions are STILL HELD and remain under the guardian "
-                           "protected by its stop and the square-off time. Use Square Off to close it now.", "warn")
+                           "under guardian monitoring for spread exits and the 15:15 square-off. Use Square Off to close it now.", "warn")
             else:
                 self.event("Bot STOPPED")
 
@@ -821,7 +821,7 @@ class Trader:
         if not self.kotak.logged_in:
             raise RuntimeError("Kotak login is required for option instruments and quotes in PAPER mode")
         spec = STRATEGY_SPECS[key]
-        atm = int(round(float(spot) / 50.0) * 50)
+        atm = int(math.floor(float(spot) / 50.0 + 0.5) * 50)
         buy_strike, sell_strike = atm + spec["buy_offset"], atm + spec["sell_offset"]
         buy = self.kotak.find_option("NIFTY", buy_strike, spec["option_type"], "", min_days=1)
         buy_expiry = dt.date.fromisoformat(buy["expiry_date"])
