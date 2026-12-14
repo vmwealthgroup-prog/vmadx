@@ -494,6 +494,8 @@ class Trader:
             return {"ok": True, "message": "LIVE enabled" if on else "Paper mode"}
 
     def update_settings(self, new: dict):
+        if new.get("underlying", "NIFTY") != "NIFTY" or new.get("timeframe", "5m") != "5m":
+            raise ValueError("The four-set strategy is fixed to NIFTY spot and completed 5-minute candles")
         with self.lock:
             for k, v in new.items():
                 if k not in self.settings:

@@ -68,7 +68,7 @@ canvas{max-height:260px}
     <div class="row"><input id="totp" placeholder="6-digit TOTP (blank if secret in .env)" maxlength="6" style="flex:1">
       <button class="bb" onclick="login()">Login</button><button onclick="api('logout')">Logout</button></div>
     <div class="row">
-      <button class="br" onclick="goLive()">Enable LIVE</button>
+      <button class="br" disabled title="Multi-leg LIVE execution is not enabled">LIVE disabled</button>
       <button onclick="api('live',{enable:false})">Paper mode</button>
       <button onclick="kotak('positions')">Positions</button><button onclick="kotak('orders')">Orders</button>
     </div>
