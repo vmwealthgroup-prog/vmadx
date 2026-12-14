@@ -79,7 +79,7 @@ def test_four_set_risk_cap_limits_simultaneous_sets():
         bot.strategy_positions[key]={"pnl":0}
         return True
     bot._enter_strategy_set=enter
-    bot._tick_four_sets_locked(dt.datetime(2026,12,14,10,0,tzinfo=IST),True,True)
+    bot._tick_four_sets_locked(dt.datetime(2026,12,14,10,5,tzinfo=IST),True,True)
     assert entered == ["A_CE","B_CE"]
 
 
@@ -90,7 +90,7 @@ def test_four_set_reentry_controls_are_enforced():
     bot.spot=25000
     bot._spot_fresh=lambda *a,**k:True
     bot.market_open=lambda t:True
-    candle="2026-12-14 10:05"
+    candle="2026-12-14 10:00"
     bot.four_set_eval={"candle_time":candle,"sets":{"A_CE":{"entry_signal":True,"candle_time":candle}}}
     bot.risk_settings["allow_reentry"]=False
     bot.strategy_state["A_CE"]["traded_today"]=True
