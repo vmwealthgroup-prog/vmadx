@@ -478,12 +478,11 @@ class Trader:
             return {"ok": True, "message": "Bot started"}
 
     def stop(self):
-        """Stop taking NEW entries. An open position keeps being managed (stops, 15:15 square-off)."""
+        """Stop new entries; open spreads remain under guardian management until their exit or 15:15 square-off."""
         with self.lock:
             self.running = False
             if self.position or self.strategy_positions:
-                self.event("Bot STOPPED for new entries. Open positions are STILL HELD and remain under the guardian "
-                           "under guardian monitoring for spread exits and the 15:15 square-off. Use Square Off to close it now.", "warn")
+                self.event("Bot STOPPED for new entries. Open spreads remain under the guardian for strategy exits and the 15:15 square-off. Use Square Off to close them now.", "warn")
             else:
                 self.event("Bot STOPPED")
 
