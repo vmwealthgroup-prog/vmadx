@@ -29,5 +29,5 @@ def test_lock_ratchets():
     assert update_profit_lock(p,25)==30
 
 def test_net_points_formula():
-    assert net_points(100,80,70,60)==pytest.approx(0)
-    assert net_points(100,130,70,60)==pytest.approx(30)
+    assert net_points(100,90,70,80)==pytest.approx(-20)
+    assert net_points(100,130,70,40)==pytest.approx(60)

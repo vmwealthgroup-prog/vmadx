@@ -250,7 +250,7 @@ async function checkStatus() {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
-if(!built)buildSettings(st);
+built=true;
  pill("pMode",st.live?"LIVE – REAL ORDERS":"PAPER",st.live?"live":"");pill("pBot",st.running?"BOT RUNNING":"BOT OFF",st.running?"on":"");
  pill("pKotak",st.kotak_logged_in?"KOTAK: CONNECTED":"KOTAK: OFF",st.kotak_logged_in?"on":"");pill("pMkt",st.market_open?"MARKET OPEN":"MARKET CLOSED",st.market_open?"on":"");
  $("pTime").textContent=st.server_time;
@@ -262,7 +262,7 @@ if(!built)buildSettings(st);
  const p=$("kPnl");p.textContent=fmt(st.day_pnl);p.className=st.day_pnl>=0?"pos":"neg";$("kTr").textContent=st.day_trades;
  $("kTick").textContent=st.last_tick||"--";$("kHalt").textContent=st.halted_reason||"—";
  $("errBox").innerHTML=(st.last_error||st.kotak_error)?`<div class="warnbox">${st.last_error||""} ${st.kotak_error||""}</div>`:"";
- const n=$("liveNote");if(!st.allow_live){n.style.display="block";n.textContent="Live disabled: set ALLOW_LIVE=true in .env and restart to allow real orders."}else if(st.live){n.style.display="block";n.textContent="LIVE MODE: the bot will place REAL market orders in your Kotak Neo account."}else n.style.display="none";
+ const n=$("liveNote");if(!st.allow_live||!st.live){n.style.display="block";n.textContent="Four-set spreads are PAPER-only. LIVE multi-leg orders are disabled until short-option execution and reconciliation are certified."}else{n.style.display="block";n.textContent="Unexpected LIVE state: stop the bot and verify broker positions immediately."}
  const s=st.signal||{};const sg=$("sig");sg.textContent=s.signal?("BUY "+s.signal):(s.bull_trend==null?"—":(s.bull_trend?"No signal · +DI > −DI":"No signal · −DI > +DI"));sg.className="sig "+(s.signal||"none");
  $("sigReason").textContent=s.reason||"Press Refresh or Start";$("vAdx").textContent=fmt(s.adx);$("vPdi").textContent=fmt(s.plus_di);$("vMdi").textContent=fmt(s.minus_di);$("vAtr").textContent=fmt(s.atr);
  $("sigMeta").textContent=s.time?`${st.settings.underlying} ${st.settings.timeframe} · candle ${s.time.slice(0,16)} · close ${fmt(s.price)} · ADX ${s.adx_rising?"rising":"not rising"}`:"";
