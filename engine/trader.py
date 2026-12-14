@@ -465,8 +465,8 @@ class Trader:
         """Stop taking NEW entries. An open position keeps being managed (stops, 15:15 square-off)."""
         with self.lock:
             self.running = False
-            if self.position:
-                self.event("Bot STOPPED for new entries. The open position is STILL HELD and is still "
+            if self.position or self.strategy_positions:
+                self.event("Bot STOPPED for new entries. Open positions are STILL HELD and remain under the guardian "
                            "protected by its stop and the square-off time. Use Square Off to close it now.", "warn")
             else:
                 self.event("Bot STOPPED")
@@ -474,6 +474,7 @@ class Trader:
     def set_live(self, on: bool) -> dict:
         with self.lock:
             if on:
+                return {"ok": False, "message": "Four-set multi-leg execution is PAPER-only until LIVE short-leg lifecycle and broker reconciliation are certified"}
                 if not config.ALLOW_LIVE:
                     return {"ok": False, "message": "Set ALLOW_LIVE=true in .env and restart to allow live orders"}
                 if not self.kotak.logged_in:
@@ -1333,6 +1334,8 @@ class Trader:
         return trade
 
     def exit_position(self, reason: str, spot_hint=None) -> dict:
+        if not self.position and self.strategy_positions:
+            return self.square_off_all(reason)
         with self.lock:
             pos = self.position
             if not pos:
@@ -1481,6 +1484,11 @@ class Trader:
                 "allow_live": config.ALLOW_LIVE,
                 "kotak_logged_in": self.kotak.logged_in, "kotak_error": self.kotak.last_error,
                 "settings": self.settings, "risk_settings": self.risk_settings,
+                "strategy_sets": self.four_set_eval.get("sets", {}),
+                "strategy_positions": self.strategy_positions,
+                "active_strategy_sets": len(self.strategy_positions),
+                "strategy_unrealised_pnl": round(sum(float(p.get("pnl") or 0) for p in self.strategy_positions.values()), 2),
+                "strategy_realised_pnl": round(self.paper_day_pnl, 2),
                 "underlyings": list(config.UNDERLYINGS.keys()),
                 "signal": self.last_eval, "position": self.position, "trades": self.trades[:50],
                 "paper_trades": self.paper_trades[:50], "live_trades": self.live_trades[:50],
