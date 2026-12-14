@@ -267,6 +267,14 @@ class Trader:
                     self.strategy_state[key]["last_entry_candle"] = saved.get("last_entry_candle")
                     self.strategy_state[key]["last_exit_candle"] = saved.get("last_exit_candle")
                     self.strategy_state[key]["traded_today"] = bool(saved.get("traded_today")) if same_day else False
+        # Migrate old dashboard preferences to the fixed NIFTY 5-minute strategy contract.
+        self.settings["underlying"] = "NIFTY"
+        self.settings["timeframe"] = "5m"
+        self.settings["di_length"] = 14
+        self.settings["adx_length"] = 14
+        self.settings["atr_length"] = 14
+        self.settings["lot_size"] = int(config.UNDERLYINGS["NIFTY"]["lot"])
+
         pos = data.get("position")
         if isinstance(pos, dict) and pos.get("symbol") and int(pos.get("qty") or 0) > 0:
             pos["restored"] = True
