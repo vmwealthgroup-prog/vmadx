@@ -804,6 +804,196 @@ class Trader:
 
         self.enter_position(ev)
 
+
+    # ---------------- four independent NIFTY spread strategies ----------------
+    def _paper_leg_order(self, leg, qty, side, price):
+        order = self.paper.place(leg["symbol"], int(qty), side, price=float(price))
+        status = self.paper.order_status(order["order_no"])
+        if status.get("status") not in ("complete", "completed", "traded") or int(status.get("filled_quantity") or 0) != int(qty):
+            raise RuntimeError(f"PAPER {side} order not fully confirmed: {leg['symbol']}")
+        return status
+
+    def _resolve_spread_legs(self, key, spot):
+        if not self.kotak.logged_in:
+            raise RuntimeError("Kotak login is required for option instruments and quotes in PAPER mode")
+        spec = STRATEGY_SPECS[key]
+        atm = int(round(float(spot) / 50.0) * 50)
+        buy_strike, sell_strike = atm + spec["buy_offset"], atm + spec["sell_offset"]
+        buy = self.kotak.find_option("NIFTY", buy_strike, spec["option_type"], "", min_days=1)
+        buy_expiry = dt.date.fromisoformat(buy["expiry_date"])
+        next_days = (buy_expiry - now_ist().date()).days + 1
+        sell = self.kotak.find_option("NIFTY", sell_strike, spec["option_type"], "", min_days=next_days)
+        if dt.date.fromisoformat(sell["expiry_date"]) <= buy_expiry:
+            raise ExpiryRuleError("Next expiry must be later than the long-leg expiry")
+        lot = int(buy.get("lot_size") or 0)
+        if lot <= 0 or lot != int(sell.get("lot_size") or 0):
+            raise RuntimeError("Option lot sizes differ or are unavailable")
+        bp, sp = self.kotak.ltp(buy["token"]), self.kotak.ltp(sell["token"])
+        if bp is None or sp is None or float(bp) <= 0 or float(sp) <= 0:
+            raise RuntimeError("Fresh positive LTP required for both option legs")
+        return (
+            {"symbol":buy["trading_symbol"],"token":buy["token"],"strike":buy_strike,"expiry":buy["expiry_date"],"lot_size":lot,"entry_price":float(bp),"ltp":float(bp),"open_qty":0},
+            {"symbol":sell["trading_symbol"],"token":sell["token"],"strike":sell_strike,"expiry":sell["expiry_date"],"lot_size":lot,"entry_price":float(sp),"ltp":float(sp),"open_qty":0},
+        )
+
+    def _enter_strategy_set(self, key, signal):
+        if key in self.strategy_positions: return False
+        try:
+            buy, sell = self._resolve_spread_legs(key, self.spot)
+            qty = int(self.risk_settings["lots_per_set"]) * buy["lot_size"]
+            self._paper_leg_order(buy, qty, "B", buy["ltp"])
+            buy["open_qty"] = qty
+            try:
+                self._paper_leg_order(sell, qty, "S", sell["ltp"])
+                sell["open_qty"] = qty
+            except Exception:
+                try:
+                    self._paper_leg_order(buy, qty, "S", buy["ltp"])
+                    buy["open_qty"] = 0
+                except Exception as flatten_error:
+                    self.strategy_positions[key] = {"key":key,"mode":"PAPER","buy_leg":buy,"sell_leg":sell,"qty":qty,
+                        "entry_time":now_ist().isoformat(),"entry_spot":self.spot,"orphaned":True,"net_pts":None,"pnl":None}
+                    self._fatal(f"{key}: second leg and rollback failed: {flatten_error}")
+                raise
+            self.strategy_positions[key] = {
+                "key":key,"name":signal["name"],"mode":"PAPER","option_type":signal["option_type"],"adx_type":signal["adx_type"],
+                "qty":qty,"lots":int(self.risk_settings["lots_per_set"]),"entry_time":now_ist().isoformat(),
+                "entry_candle":signal["candle_time"],"entry_spot":float(self.spot),"buy_leg":buy,"sell_leg":sell,
+                "net_pts":0.0,"peak_net_pts":0.0,"lock_pts":0.0,"pnl":0.0,"quote_stale":False,
+            }
+            self.strategy_state[key]["last_entry_candle"] = signal["candle_time"]
+            self.strategy_state[key]["traded_today"] = True
+            self.day_trades += 1
+            self.event(f"{key} PAPER opened: BUY {buy['symbol']} / SELL {sell['symbol']} x{qty}")
+            self._persist()
+            return True
+        except Exception as exc:
+            self.event(f"{key} entry skipped: {exc}", "warn")
+            return False
+
+    def _fetch_strategy_quotes(self):
+        with self.lock:
+            legs = [(k,side,dict(p[side+"_leg"])) for k,p in self.strategy_positions.items()
+                    for side in ("buy","sell") if int(p[side+"_leg"].get("open_qty") or 0)>0]
+        quotes = {}
+        for key,side,leg in legs:
+            try:
+                q = self.kotak.ltp(leg.get("token")) if self.kotak.logged_in else None
+                quotes[(key,side)] = float(q) if q is not None and float(q)>0 else None
+            except Exception:
+                quotes[(key,side)] = None
+        with self.lock:
+            for (key,side),quote in quotes.items():
+                p = self.strategy_positions.get(key)
+                if not p: continue
+                p[side+"_leg"]["ltp"] = quote
+                p["quote_stale"] = bool((p["buy_leg"].get("open_qty") and p["buy_leg"].get("ltp") is None) or
+                                        (p["sell_leg"].get("open_qty") and p["sell_leg"].get("ltp") is None))
+                if not p["quote_stale"]:
+                    p["net_pts"] = round(net_points(p["buy_leg"]["entry_price"],p["buy_leg"]["ltp"],
+                                                    p["sell_leg"]["entry_price"],p["sell_leg"]["ltp"]),4)
+                    p["lock_pts"] = update_profit_lock(p,p["net_pts"])
+                    p["pnl"] = round(p["net_pts"]*int(p["qty"]),2)
+            if quotes: self._persist()
+
+    def _exit_strategy_set(self,key,reason,candle_time=None):
+        p = self.strategy_positions.get(key)
+        if not p: return True
+        for leg_key,side in (("sell_leg","B"),("buy_leg","S")):
+            leg = p[leg_key]
+            qty = int(leg.get("open_qty") or 0)
+            if qty<=0: continue
+            price = leg.get("ltp")
+            if price is None:
+                self.event(f"{key} exit blocked: missing quote for {leg['symbol']}","error")
+                return False
+            try:
+                self._paper_leg_order(leg,qty,side,price)
+                leg["open_qty"] = 0
+            except Exception as exc:
+                self._fatal(f"{key} PAPER exit failed for {leg['symbol']}: {exc}")
+                return False
+        pnl = round(float(p.get("net_pts") or 0)*int(p["qty"]),2)
+        self.paper_day_pnl += pnl
+        self.day_pnl = self.paper_day_pnl
+        trade = {"mode":"PAPER","strategy":key,"side":p["option_type"],
+          "symbol":p["buy_leg"]["symbol"]+" / "+p["sell_leg"]["symbol"],"qty":p["qty"],
+          "entry_time":p["entry_time"],"exit_time":now_ist().isoformat(),"entry_underlying":p["entry_spot"],
+          "exit_underlying":self.spot,"entry_premium":None,"exit_premium":None,"net_pts":p.get("net_pts"),
+          "pnl":pnl,"reason":reason}
+        self.trades.insert(0,trade)
+        self.paper_trades.insert(0,trade)
+        self.strategy_state[key]["last_exit_candle"] = candle_time or self.four_set_eval.get("candle_time")
+        self.strategy_positions.pop(key,None)
+        self.event(f"{key} EXIT {reason} | NET_PTS {trade['net_pts']} | PAPER P&L ₹{pnl:+.2f}")
+        self._persist()
+        return True
+
+    def square_off_all(self,reason="Manual square-off"):
+        closed, failed = [], []
+        for key in list(self.strategy_positions):
+            target = closed if self._exit_strategy_set(key,reason,self.four_set_eval.get("candle_time")) else failed
+            target.append(key)
+        if self.position:
+            res = self.exit_position(reason)
+            if not res.get("ok"): failed.append("legacy")
+        return {"ok":not failed,"message":f"Closed {len(closed)} strategy set(s)" if not failed else "Exit incomplete: "+", ".join(failed),
+                "closed":closed,"failed":failed}
+
+    def _tick_four_sets_locked(self,t,new_candle,allow_entries):
+        signals = (self.four_set_eval or {}).get("sets") or {}
+        candle = (self.four_set_eval or {}).get("candle_time")
+        for key in list(self.strategy_positions):
+            p = self.strategy_positions.get(key)
+            if not p: continue
+            sig = signals.get(key,{})
+            if p.get("quote_stale"):
+                if new_candle and sig.get("exit_signal"):
+                    self.event(f"{key} ADX exit waiting: option quote unavailable","error")
+                continue
+            net = float(p.get("net_pts") or 0)
+            if t.time()>=hhmm(self.settings["square_off_time"]):
+                self._exit_strategy_set(key,"Time square-off",candle)
+            elif new_candle and sig.get("exit_signal"):
+                self._exit_strategy_set(key,f"ADX Type {p['adx_type']} exit pattern",candle)
+            elif net<=-20:
+                self._exit_strategy_set(key,"NET_PTS stop (-20)",candle)
+            elif net>=60:
+                self._exit_strategy_set(key,"NET_PTS target (+60)",candle)
+            elif float(p.get("lock_pts") or 0)>0 and net<=float(p["lock_pts"]):
+                self._exit_strategy_set(key,f"Profit lock {p['lock_pts']:.0f} pts",candle)
+        unreal = sum(float(p.get("pnl") or 0) for p in self.strategy_positions.values())
+        combined = float(self.paper_day_pnl)+unreal
+        self.day_pnl = combined
+        limit = abs(float(self.risk_settings["daily_loss_limit"]))
+        if combined<=-limit and self.strategy_positions:
+            self.halted_reason = "Combined daily loss limit reached"
+            for key in list(self.strategy_positions):
+                self._exit_strategy_set(key,"Combined daily loss limit",candle)
+            return
+        if not allow_entries or not new_candle or not signals: return
+        if not self.market_open(t) or not (dt.time(9,30)<=t.time()<dt.time(15,0)): return
+        block = self._entry_block_reason()
+        if block:
+            self.event("Four-set entries blocked: "+block,"warn")
+            return
+        if self.halted_reason.startswith("Combined daily loss") or combined<=-limit: return
+        if any(p.get("quote_stale") for p in self.strategy_positions.values()): return
+        if self.live:
+            self.event("Four-set strategy is PAPER-only; LIVE multi-leg execution is disabled","error")
+            return
+        if not self._spot_fresh(30):
+            self.event("Spread entry blocked: NIFTY spot quote is stale","warn")
+            return
+        for key,sig in signals.items():
+            if len(self.strategy_positions)>=int(self.risk_settings["max_active_sets"]): break
+            if key in self.strategy_positions or not sig.get("entry_signal"): continue
+            state = self.strategy_state[key]
+            if state.get("last_entry_candle")==candle: continue
+            if not self.risk_settings["allow_reentry"] and state.get("traded_today"): continue
+            if self.risk_settings["block_same_candle_reentry"] and state.get("last_exit_candle")==candle: continue
+            self._enter_strategy_set(key,sig)
+
     # ---------------- orders ----------------
 
     def _execute(self, b, symbol: str, token, qty: int, side: str, widen: float = 1.0) -> dict:
