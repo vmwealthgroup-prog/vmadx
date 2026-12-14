@@ -75,8 +75,8 @@ canvas{max-height:260px}
     <div id="liveNote" class="warnbox" style="display:none"></div>
   </section>
 
-  <section class="card c4">
-    <h2>Signal (last closed candle)</h2>
+  <section class="card c4" style="display:none">
+    <h2>Legacy signal (disabled)</h2>
     <div class="sig none" id="sig">—</div>
     <div class="mut" id="sigReason">Press Refresh or Start</div>
     <div class="kpis" style="margin-top:8px">
@@ -93,8 +93,8 @@ canvas{max-height:260px}
     <canvas id="cPrice"></canvas><canvas id="cAdx" style="margin-top:8px;max-height:170px"></canvas>
   </section>
 
-  <section class="card c4">
-    <h2>Open position</h2>
+  <section class="card c4" style="display:none">
+    <h2>Legacy single position (disabled)</h2>
     <div id="posBox" class="mut">No open position</div>
   </section>
 
@@ -112,15 +112,11 @@ canvas{max-height:260px}
       <button onclick="resetRiskSettings()">Reset to defaults</button>
       <span class="mut" id="riskSaved" style="font-size:12px"></span>
     </div>
-    <div class="warnbox">The daily loss limit applies to the current execution mode, and the lots setting applies to the current strategy. Maximum active sets and re-entry controls are saved for the four-set engine, but are not active until that engine is implemented and tested. Existing open positions are not resized by saving settings. PAPER remains the default; LIVE still requires the existing separate safeguards.</div>
+    <div class="warnbox">All five controls are active for new PAPER strategy entries. Daily loss limit includes realised P&L plus marked-to-market open spread P&L. Changing lots or the active-set cap never resizes existing positions. Four-set execution is PAPER-only; real-money multi-leg orders remain disabled.</div>
   </section>
 
-  <section class="card c12">
-    <h2>Strategy settings</h2>
-    <div class="grid" id="setGrid"></div>
-    <div class="row" style="margin-top:10px"><button class="bb" onclick="saveSettings()">Save settings</button>
-      <span class="mut" style="font-size:12px">CE: +DI crosses above −DI · PE: −DI crosses above +DI · ADX between threshold and exhaustion and rising · SL = signal candle low/high · ATR trailing stop</span></div>
-  </section>
+  <section class="card c12"><h2>Strategy configuration · NIFTY 50 · 5-minute completed candles</h2><div class="mut">ADX(14), +DI(14), −DI(14) · strike reference = nearest 50-point ATM · current-week long option and next expiry short option · no 0DTE selection.</div><div class="warnbox">Four spreads are simulated in PAPER mode using Kotak instruments and quotes. The far-OTM long leg may not fully hedge the nearer short leg. No overnight carry is intended: all open sets are scheduled for 15:15 square-off. LIVE is disabled until multi-leg execution and reconciliation are certified.</div></section>
+  <section class="card c12"><h2>Four independent strategy sets</h2><div class="kpis" style="margin-bottom:10px"><div class="kpi"><small>Active sets</small><b id="activeSets">0 / 4</b></div><div class="kpi"><small>Open option legs</small><b id="activeLegs">0</b></div><div class="kpi"><small>Open spread P&amp;L</small><b id="spreadOpenPnl">0.00</b></div><div class="kpi"><small>Combined day P&amp;L</small><b id="spreadDayPnl">0.00</b></div></div><div id="strategyGrid" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"></div></section>
 
   <section class="card c7">
     <h2>Trades</h2>
@@ -160,7 +156,7 @@ let built=false,S={},cP,cA;
 const $=id=>document.getElementById(id);
 const fmt=(v,d=2)=>v==null||v===""?"-":Number(v).toFixed(d);
 function toast(m,bad){const t=$("toast");t.textContent=m;t.style.background=bad?"#da3633":"#1f6feb";t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)}
-const PAGE_VERSION="2026.12.14-1";
+const PAGE_VERSION="2026.12.14-2";
 async function api(p,body){let j;try{const tok=(document.querySelector('meta[name="vmadx-token"]')||{}).content||"";const r=await fetch("/api/"+p,{method:"POST",headers:{"Content-Type":"application/json","X-VMADX-Token":tok},body:JSON.stringify(body||{})});
  if(!r.ok){j={ok:false,message:`Server error ${r.status} on /api/${p}. Close the black server window and run run_windows.bat again (old server still running).`}}else j=await r.json()}
  catch(e){j={ok:false,message:"Server not reachable - is run_windows.bat running?"}}
@@ -206,6 +202,30 @@ async function loadRiskSettings(){try{const r=await fetch("/api/risk-settings");
 function renderRiskSettings(s){Object.keys(s).forEach(k=>{const e=$("risk_"+k);if(e)e.value=String(s[k])})}
 async function saveRiskSettings(){const b={daily_loss_limit:$("risk_daily_loss_limit").value,lots_per_set:$("risk_lots_per_set").value,max_active_sets:$("risk_max_active_sets").value,allow_reentry:$("risk_allow_reentry").value,block_same_candle_reentry:$("risk_block_same_candle_reentry").value};try{const tok=(document.querySelector('meta[name="vmadx-token"]')||{}).content||"";const r=await fetch("/api/risk-settings",{method:"POST",headers:{"Content-Type":"application/json","X-VMADX-Token":tok},body:JSON.stringify(b)});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.message||"Save failed");renderRiskSettings(j.settings);$("riskSaved").textContent=j.message+" · stored on this PC";toast(j.message,false);load()}catch(e){$("riskSaved").textContent=e.message;toast(e.message,true)}}
 async function resetRiskSettings(){if(!confirm("Reset all risk settings to defaults?"))return;try{const tok=(document.querySelector('meta[name="vmadx-token"]')||{}).content||"";const r=await fetch("/api/risk-settings",{method:"POST",headers:{"Content-Type":"application/json","X-VMADX-Token":tok},body:JSON.stringify({reset:true})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.message||"Reset failed");renderRiskSettings(j.settings);$("riskSaved").textContent=j.message;toast(j.message,false);load()}catch(e){$("riskSaved").textContent=e.message;toast(e.message,true)}}
+function esc(v){return String(v==null?"-":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]})}
+function renderFourSets(st){
+ const specs={A_CE:["Type A CE","ADX > 40; falling after prior rise","+DI > -DI","BUY CE: ATM + 1000 · SELL CE: ATM + 200"],B_CE:["Type B CE","ADX 20–30; rising after prior trough","-DI > +DI","BUY CE: ATM + 1000 · SELL CE: ATM + 200"],A_PE:["Type A PE","ADX > 40; falling after prior rise","-DI > +DI","BUY PE: ATM - 1000 · SELL PE: ATM - 200"],B_PE:["Type B PE","ADX 20–30; rising after prior trough","+DI > -DI","BUY PE: ATM - 1000 · SELL PE: ATM - 200"]};
+ const signals=st.strategy_sets||{},positions=st.strategy_positions||{};
+ $("activeSets").textContent=(st.active_strategy_sets||0)+" / "+(st.risk_settings?.max_active_sets||4);
+ $("activeLegs").textContent=Object.values(positions).reduce((n,p)=>n+["buy_leg","sell_leg"].filter(k=>(p[k]?.open_qty||0)>0).length,0);
+ const open=Number(st.strategy_unrealised_pnl||0),day=Number(st.day_pnl||0);
+ $("spreadOpenPnl").textContent=open.toFixed(2);$("spreadOpenPnl").className=open>=0?"pos":"neg";
+ $("spreadDayPnl").textContent=day.toFixed(2);$("spreadDayPnl").className=day>=0?"pos":"neg";
+ $("strategyGrid").innerHTML=Object.keys(specs).map(function(key){
+  const meta=specs[key],q=signals[key]||{},p=positions[key],a=q.adx_values||[];
+  const status=p?(p.quote_stale?"ACTIVE · QUOTE STALE":"ACTIVE · PAPER"):q.entry_signal?"ENTRY SIGNAL":"WAITING";
+  let html='<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>'+meta[0]+'</b><span class="pill">'+status+'</span></div>';
+  html+='<div class="mut">'+meta[1]+' · '+meta[2]+'</div><div class="mut" style="margin:5px 0">'+meta[3]+'</div>';
+  html+='<table><tr><td>ADX T / T-1 / T-2 / T-3</td><td>'+(a.map(function(v){return v==null?"-":Number(v).toFixed(2)}).join(" / ")||"-")+'</td></tr>';
+  html+='<tr><td>+DI / -DI</td><td>'+fmt(q.plus_di)+' / '+fmt(q.minus_di)+'</td></tr><tr><td>Last candle</td><td>'+esc(q.candle_time||"-")+'</td></tr><tr><td>Exit pattern</td><td>'+(q.exit_signal?"TRUE":"false")+'</td></tr>';
+  if(p){
+   html+='<tr><td>Lots / Qty</td><td>'+esc(p.lots)+' / '+esc(p.qty)+'</td></tr><tr><td>NET_PTS</td><td><b>'+fmt(p.net_pts,2)+'</b></td></tr><tr><td>LOCK</td><td>'+fmt(p.lock_pts,2)+'</td></tr><tr><td>Open P&amp;L</td><td class="'+(Number(p.pnl)>=0?"pos":"neg")+'">'+fmt(p.pnl)+'</td></tr></table>';
+   ["buy_leg","sell_leg"].forEach(function(k){const l=p[k];html+='<div class="mut">'+(k==="buy_leg"?"LONG BUY":"SHORT SELL")+': <b>'+esc(l.symbol)+'</b><br>Strike '+esc(l.strike)+' · Expiry '+esc(l.expiry)+' · Entry '+esc(l.entry_price)+' · LTP '+esc(l.ltp)+' · Open qty '+esc(l.open_qty)+'</div>'});
+   html+='<div class="mut">Entry '+esc(p.entry_time)+(p.restored?" · restored after restart":"")+'</div><button style="margin-top:8px" onclick="if(confirm(\'Exit '+key+' spread now?\'))api(\'squareoff_strategy\',{strategy:\''+key+'\'})">Exit '+key+'</button>';
+  }else{html+='</table><div class="mut" style="margin-top:8px">'+esc(q.reason||"Waiting for completed candle signal")+'</div>'}
+  return html+'</div>';
+ }).join("");
+}
 function pill(id,txt,cls){const e=$(id);e.textContent=txt;e.className="pill "+(cls||"")}
 function charts(d,spot){if(!d.length)return;const L=d.map(x=>x.t.slice(5,16));
  if(!cP){cP=new Chart($("cPrice"),{type:"line",data:{labels:L,datasets:[{label:"Close",data:[],borderColor:"#58a6ff",pointRadius:0,borderWidth:1.5},{label:"Live spot",data:[],borderColor:"#f2cc60",backgroundColor:"#f2cc60",pointRadius:4,showLine:false}]},options:{animation:false,plugins:{legend:{display:false}},scales:{x:{ticks:{color:"#8b949e",maxTicksLimit:8}},y:{ticks:{color:"#8b949e"}}}}});
@@ -214,6 +234,7 @@ function charts(d,spot){if(!d.length)return;const L=d.map(x=>x.t.slice(5,16));
  cA.data.labels=L;cA.data.datasets[0].data=d.map(x=>x.adx);cA.data.datasets[1].data=d.map(x=>x.pdi);cA.data.datasets[2].data=d.map(x=>x.mdi);cA.update()}
 async function load(){let st;try{st=await (await fetch("/api/status")).json()}catch(e){return}
  try{renderHalt(st)}catch(e){}
+ try{renderFourSets(st)}catch(e){}
  const API_BASE = window.location.origin.startsWith("http")
   ? ""
   : "http://localhost:8000"; // change to your backend port
