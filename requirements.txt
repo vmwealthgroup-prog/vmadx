@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pandas>=2.1
+numpy>=1.26
+python-dotenv>=1.0
+pyotp>=2.9
+# Kotak Neo official SDK (PyPI). Replaces the archived Kotak-neo-api-v2 GitHub package.
+kotakneoapi>=3.0.13

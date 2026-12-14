@@ -1,20 +1,10 @@
 .env
+venv/
 .venv/
 __pycache__/
-.pytest_cache/
-
-# Frontend dependencies and build output
-node_modules/
-.next/
-out/
-dist/
-build/
-coverage/
-
-# Runtime logs
-logs/
+*.pyc
+logs/*
+!logs/.gitkeep
 *.log
-
-# Local editor settings and backup files
-.vscode/
-*.backup
+state.json
+.DS_Store
