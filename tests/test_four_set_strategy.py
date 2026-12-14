@@ -104,3 +104,61 @@ def test_four_set_reentry_controls_are_enforced():
     bot.strategy_state["A_CE"]["last_exit_candle"]=candle
     bot._tick_four_sets_locked(dt.datetime(2026,12,14,10,5,tzinfo=IST),True,True)
     assert calls==[]
+
+def test_four_set_positions_and_reentry_state_survive_restart():
+    from engine.trader import Trader
+    bot=Trader()
+    bot.strategy_positions["A_CE"]={
+        "key":"A_CE","mode":"PAPER","qty":325,"buy_leg":{"symbol":"BUY","open_qty":325},
+        "sell_leg":{"symbol":"SELL","open_qty":325},"net_pts":5.0,"pnl":1625.0
+    }
+    bot.strategy_state["A_CE"]["last_entry_candle"]="2026-12-14 10:00"
+    bot.strategy_state["A_CE"]["traded_today"]=True
+    bot._persist()
+    restored=Trader()
+    assert restored.strategy_positions["A_CE"]["restored"] is True
+    assert restored.strategy_state["A_CE"]["traded_today"] is True
+    assert restored.strategy_state["A_CE"]["last_entry_candle"]=="2026-12-14 10:00"
+    assert restored.running is False
+
+
+def test_four_set_daily_loss_uses_realised_plus_open_spread_pnl():
+    import datetime as dt
+    from engine.trader import IST, Trader
+    bot=Trader()
+    bot.paper_day_pnl=-2500
+    bot.strategy_positions["A_CE"]={"key":"A_CE","adx_type":"A","qty":1,"net_pts":-10,
+        "pnl":-600,"quote_stale":False,"buy_leg":{"open_qty":1},"sell_leg":{"open_qty":1}}
+    closed=[]
+    def close(key,reason,candle=None):
+        closed.append((key,reason))
+        bot.strategy_positions.pop(key,None)
+        return True
+    bot._exit_strategy_set=close
+    bot.four_set_eval={"sets":{},"candle_time":"2026-12-14 11:00"}
+    bot._tick_four_sets_locked(dt.datetime(2026,12,14,11,0,tzinfo=IST),False,True)
+    assert closed==[("A_CE","Combined daily loss limit")]
+    assert bot.halted_reason=="Combined daily loss limit reached"
+
+
+def test_four_set_net_points_stop_and_target_exit_independently():
+    import datetime as dt
+    from engine.trader import IST, Trader
+    for net,expected in [(-20,"NET_PTS stop (-20)"),(60,"NET_PTS target (+60)")]:
+        bot=Trader()
+        bot.strategy_positions["B_PE"]={"key":"B_PE","adx_type":"B","qty":1,"net_pts":net,
+            "pnl":net,"lock_pts":0,"quote_stale":False,"buy_leg":{"open_qty":1},"sell_leg":{"open_qty":1}}
+        calls=[]
+        bot._exit_strategy_set=lambda key,reason,candle=None:calls.append(reason) or bot.strategy_positions.pop(key,None) is None
+        bot.four_set_eval={"sets":{},"candle_time":"2026-12-14 11:00"}
+        bot._tick_four_sets_locked(dt.datetime(2026,12,14,11,0,tzinfo=IST),False,True)
+        assert calls==[expected]
+
+
+def test_four_set_settings_cannot_switch_underlying_or_timeframe():
+    from engine.trader import Trader
+    bot=Trader()
+    with pytest.raises(ValueError,match="fixed to NIFTY"):
+        bot.update_settings({"underlying":"BANKNIFTY"})
+    with pytest.raises(ValueError,match="5-minute"):
+        bot.update_settings({"timeframe":"15m"})
