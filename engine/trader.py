@@ -231,9 +231,20 @@ class Trader:
                     valid = valid and 1 <= value <= 4
                 if valid:
                     self.risk_settings[key] = value
-        self.settings["max_daily_loss"] = self.risk_settings["daily_loss_limit"]
-        self.settings["lots"] = self.risk_settings["lots_per_set"]
-        self.settings["max_lots"] = self.risk_settings["lots_per_set"]
+        else:
+            # Migrate older state files that predate the dedicated risk-settings object.
+            try:
+                legacy_loss = float(self.settings.get("max_daily_loss", RISK_DEFAULTS["daily_loss_limit"]))
+                if math.isfinite(legacy_loss) and 100 <= legacy_loss <= 10_000_000:
+                    self.risk_settings["daily_loss_limit"] = legacy_loss
+            except (TypeError, ValueError):
+                pass
+            try:
+                legacy_lots = int(self.settings.get("lots", RISK_DEFAULTS["lots_per_set"]))
+                if 1 <= legacy_lots <= 100:
+                    self.risk_settings["lots_per_set"] = legacy_lots
+            except (TypeError, ValueError):
+                pass
 
         pos = data.get("position")
         if isinstance(pos, dict) and pos.get("symbol") and int(pos.get("qty") or 0) > 0:
