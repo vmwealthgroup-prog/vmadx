@@ -298,12 +298,34 @@ class Trader:
         """
         pos = self.position
         local = {}
+        live_strategy_positions = {
+            key: strategy_pos for key, strategy_pos in self.strategy_positions.items()
+            if strategy_pos.get("mode") == "LIVE"
+        }
         if pos and pos.get("mode") == "LIVE":
-            local[str(pos["symbol"]).upper()] = int(pos["qty"])
+            local[str(pos["symbol"]).upper()] = local.get(str(pos["symbol"]).upper(), 0) + int(pos["qty"])
+        # Kotak's position book is net-by-symbol. Aggregate all LIVE strategy legs
+        # with signed quantities before comparing; PAPER legs are never included.
+        # If opposing legs in different sets net to zero on the same symbol, the
+        # position book cannot prove each set's gross exposure, so fail closed.
+        gross_sides = {}
+        for key, strategy_pos in live_strategy_positions.items():
+            for leg_name, sign in (("buy_leg", 1), ("sell_leg", -1)):
+                leg = strategy_pos.get(leg_name) or {}
+                qty = int(leg.get("open_qty") or 0)
+                symbol = str(leg.get("symbol") or "").upper()
+                if qty <= 0:
+                    continue
+                if not symbol:
+                    result = {"status": "UNKNOWN", "detail": f"{key} {leg_name} has open quantity but no symbol",
+                              "at": now_ist().strftime("%H:%M:%S"), "reason": reason}
+                    return self._apply_reconcile(result)
+                local[symbol] = local.get(symbol, 0) + sign * qty
+                gross_sides.setdefault(symbol, set()).add(sign)
         result = {"status": "OK", "detail": "", "at": now_ist().strftime("%H:%M:%S"), "reason": reason}
 
         if not self.kotak.logged_in:
-            if local:
+            if local or live_strategy_positions:
                 result.update(status="UNKNOWN", detail="LIVE position on file but Kotak is not logged in")
             else:
                 result.update(status="SKIPPED", detail="Kotak not logged in")
@@ -318,6 +340,10 @@ class Trader:
         prefixes = tuple(u.upper() for u in config.UNDERLYINGS)
         broker = {sym: q for sym, q in net.items() if q != 0 and sym.startswith(prefixes)}
         problems = []
+        ambiguous = [sym for sym, sides in gross_sides.items() if len(sides) > 1 and local.get(sym, 0) == 0]
+        if ambiguous:
+            result.update(status="UNKNOWN", detail="Net position book cannot verify offsetting gross LIVE legs: " + ", ".join(sorted(ambiguous)))
+            return self._apply_reconcile(result)
         for sym, qty in local.items():
             if broker.get(sym, 0) != qty:
                 problems.append(f"{sym}: bot {qty} vs broker {broker.get(sym, 0)}")
@@ -327,16 +353,23 @@ class Trader:
         if problems:
             result.update(status="MISMATCH", detail="; ".join(problems))
         else:
-            result["detail"] = "Bot and broker positions agree"
+            result["detail"] = "Bot and broker net positions agree"
             if pos and pos.get("mode") == "LIVE":
                 pos["broker_verified"] = True
+            for strategy_pos in live_strategy_positions.values():
+                for leg_name in ("buy_leg", "sell_leg"):
+                    leg = strategy_pos.get(leg_name) or {}
+                    if int(leg.get("open_qty") or 0) > 0:
+                        leg["broker_verified"] = True
         return self._apply_reconcile(result)
 
     def _apply_reconcile(self, result: dict) -> dict:
         with self.lock:
             self.reconcile_status = result
             self._last_reconcile = time.monotonic()
-            live_relevant = self.live or bool(self.position and self.position.get("mode") == "LIVE")
+            live_relevant = self.live or bool(self.position and self.position.get("mode") == "LIVE") or any(
+                p.get("mode") == "LIVE" for p in self.strategy_positions.values()
+            )
             status = result["status"]
             if status in ("MISMATCH", "UNKNOWN") and live_relevant:
                 self.entries_paused = f"RECONCILE {status}: {result['detail']}"
@@ -450,6 +483,17 @@ class Trader:
                 return {"ok": False, "message": f"Cannot start: {self.manual_intervention}"}
             if self.running:
                 return {"ok": True, "message": "Already running"}
+
+            restored_live = any(
+                p.get("mode") == "LIVE" and p.get("restored")
+                for p in self.strategy_positions.values()
+            )
+            if restored_live:
+                if not self.kotak.logged_in:
+                    return {"ok": False, "message": "Cannot start: restored LIVE strategy positions require Kotak login and broker reconciliation"}
+                rec = self.reconcile("startup restored LIVE strategy positions")
+                if rec["status"] != "OK":
+                    return {"ok": False, "message": f"Cannot start: restored LIVE strategy reconciliation {rec['status']}: {rec['detail']}"}
 
             underlying = config.UNDERLYINGS[self.settings["underlying"]]
 
