@@ -104,9 +104,11 @@ may still be working.
 During CI, a pre-existing spread test exposed an expiry-selection boundary:
 the second option lookup could include the long-leg expiry. Updated the minimum
 days calculation to exclude that expiry. The first coordinator test run found
-and fixed a test-source syntax error and a recovery-reason overwrite. Latest
-verification is pending; earlier CI attempts failed and must not be treated as
-passing.
+and fixed a test-source syntax error and a recovery-reason overwrite. The
+latest full GitHub Actions run for commit
+`b0c26dcd2d8efcb5d64093a60c922df84bb3368e` completed successfully:
+`213 passed, 1 warning`. Earlier CI attempts failed before these corrections
+and are superseded by this successful run.
 
 ## Required implementation phases
 
