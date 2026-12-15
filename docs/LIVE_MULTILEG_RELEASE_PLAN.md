@@ -81,6 +81,33 @@ opposing gross legs. The GitHub Actions test workflow now includes this QA
 branch. **These tests have not been executed**; no CI run has been observed
 for the latest branch commits.
 
+### Phase 2A — isolated sequential entry coordinator (implemented, integration pending)
+
+Added `engine/multileg_execution.py` and fake-broker tests. The coordinator
+requires explicit opt-in, a broker dependency, positive explicit LIMIT prices,
+and a persistence callback. It records intent before submission, submits the
+BUY leg first, and submits the SELL leg only after the BUY is fully confirmed.
+It does not retry, auto-cancel, or auto-flatten.
+
+Partial fills, open orders, rejected second legs, missing order IDs, transport
+timeouts, inconsistent status data, and missing average fill prices all stop
+the sequence and persist `RECOVERY_REQUIRED`. Unknown broker fill quantities
+are retained even when the average price is unavailable. Persistence failure
+before submission prevents any broker call.
+
+The coordinator is **not wired into Trader**, has not been used against Kotak,
+and does not enable LIVE. Automatic recovery/flattening remains intentionally
+unimplemented until a separate, tested order-attempt and position-reconciliation
+design is approved. This avoids a blind rollback order while the original order
+may still be working.
+
+During CI, a pre-existing spread test exposed an expiry-selection boundary:
+the second option lookup could include the long-leg expiry. Updated the minimum
+days calculation to exclude that expiry. The first coordinator test run found
+and fixed a test-source syntax error and a recovery-reason overwrite. Latest
+verification is pending; earlier CI attempts failed and must not be treated as
+passing.
+
 ## Required implementation phases
 
 ### Phase 1 — execution contract and persistence
