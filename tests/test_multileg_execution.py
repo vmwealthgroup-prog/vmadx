@@ -77,3 +77,13 @@ def test_persistence_failure_before_submission_prevents_broker_call():
     with pytest.raises(OSError, match="disk full"):
         MultiLegEntryCoordinator(broker, fail, execution_enabled=True).execute_entry(make_execution())
     assert broker.calls == []
+
+
+
+def test_full_fill_without_average_price_is_unknown_and_quantity_is_retained():
+    broker = FakeBroker([{"status":"complete","filled_quantity":65,"avg_price":None,"reason":""}])
+    result = MultiLegEntryCoordinator(broker, lambda _: None, execution_enabled=True).execute_entry(make_execution())
+    assert result["buy_leg"]["state"] == LegState.UNKNOWN.value
+    assert result["buy_leg"]["filled_quantity"] == 65
+    assert result["phase"] == "RECOVERY_REQUIRED"
+    assert len([x for x in broker.calls if x[0] == "place"]) == 1
