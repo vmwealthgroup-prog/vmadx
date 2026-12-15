@@ -306,8 +306,8 @@ class Trader:
             local[str(pos["symbol"]).upper()] = local.get(str(pos["symbol"]).upper(), 0) + int(pos["qty"])
         # Kotak's position book is net-by-symbol. Aggregate all LIVE strategy legs
         # with signed quantities before comparing; PAPER legs are never included.
-        # If opposing legs in different sets net to zero on the same symbol, the
-        # position book cannot prove each set's gross exposure, so fail closed.
+        # The net position book cannot prove gross quantities when a symbol has
+        # both long and short LIVE legs, so fail closed for any such overlap.
         gross_sides = {}
         result = {"status": "OK", "detail": "", "at": now_ist().strftime("%H:%M:%S"), "reason": reason}
         for key, strategy_pos in live_strategy_positions.items():
