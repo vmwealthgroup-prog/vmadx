@@ -17,7 +17,8 @@ class FakeBroker:
         self.calls.append(("place", symbol, qty, side))
         if self.place_error: raise self.place_error
         if self.missing_order_id: return {}
-        return {"order_no": f"FAKE-{len([x for x in self.calls if x[0] == \"place\"])}"}
+        count = sum(1 for item in self.calls if item[0] == "place")
+        return {"order_no": f"FAKE-{count}"}
     def order_status(self, order_no, wait_seconds=6.0):
         self.calls.append(("status", order_no))
         return self.statuses.pop(0)
