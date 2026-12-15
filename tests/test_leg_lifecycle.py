@@ -123,3 +123,22 @@ def test_fill_requires_a_valid_average_price():
     item.transition(LegState.SUBMITTED, order_id="KOTAK-7")
     with pytest.raises(ValueError, match="average_fill_price"):
         item.transition(LegState.PARTIAL, filled_quantity=5)
+
+
+def test_order_id_cannot_change_mid_lifecycle():
+    item = leg()
+    item.transition(LegState.SUBMITTED, order_id="KOTAK-8")
+    with pytest.raises(ValueError, match="order_id cannot change"):
+        item.transition(LegState.OPEN, order_id="KOTAK-9")
+
+
+@pytest.mark.parametrize("price", [0, -1, float("nan"), float("inf")])
+def test_non_positive_or_non_finite_fill_price_is_rejected(price):
+    item = leg()
+    item.transition(LegState.SUBMITTED, order_id="KOTAK-10")
+    with pytest.raises(ValueError, match="finite and positive"):
+        item.transition(
+            LegState.PARTIAL,
+            filled_quantity=1,
+            average_fill_price=price,
+        )
