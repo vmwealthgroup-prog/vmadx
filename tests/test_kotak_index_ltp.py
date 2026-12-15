@@ -12,7 +12,7 @@ class FakeQuoteClient:
 
 
 def test_index_ltp_uses_numeric_token_learned_from_authenticated_feed():
-    kotak = KotakNeo({})
+    kotak = KotakNeo({"consumer_key": "test-key"})
     client = FakeQuoteClient()
     kotak.client = client
     kotak.logged_in = True
