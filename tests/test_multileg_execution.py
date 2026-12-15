@@ -5,7 +5,7 @@ from engine.multileg_execution import ExecutionDisabled, MultiLegEntryCoordinato
 
 def make_execution():
     return StrategySetExecution("A_CE", LegExecution("NIFTY26DEC26000CE", "B", 65),
-                                LegExecution("NIFTY02JAN25200CE", "S", 65))
+                                LegExecution("NIFTY02JAN25200CE", "S", 65), 101.0, 49.5)
 
 class FakeBroker:
     def __init__(self, statuses=None, place_error=None, missing_order_id=False):
