@@ -65,3 +65,15 @@ def test_write_failure_raises_and_does_not_report_success(tmp_path, monkeypatch)
     monkeypatch.setattr(journal, "_atomic_write", fail)
     with pytest.raises(OSError, match="disk full"):
         journal.append({"key": "A_CE"}, "INTENT")
+
+
+def test_persist_adapter_records_coordinator_snapshots(tmp_path):
+    journal = ExecutionJournal(tmp_path / "execution.json")
+    journal.persist({"key": "A_CE", "phase": "PREPARED"})
+    journal.persist({"key": "A_CE", "phase": "BUY_LEG_SUBMITTING"})
+
+    loaded = journal.load()
+    assert [event["event"] for event in loaded["events"]] == [
+        "PREPARED", "BUY_LEG_SUBMITTING"
+    ]
+    assert journal.latest("A_CE")["execution"]["phase"] == "BUY_LEG_SUBMITTING"
