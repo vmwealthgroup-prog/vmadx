@@ -59,6 +59,18 @@ class ExecutionJournal:
         self._atomic_write(updated)
         return record
 
+    def persist(self, execution: dict) -> dict:
+        """Callable persistence adapter for MultiLegEntryCoordinator.persist.
+
+        The coordinator supplies a complete snapshot at every transition. The
+        phase is recorded as the journal event so callers cannot accidentally
+        persist only best-effort dashboard state.
+        """
+        if not isinstance(execution, dict):
+            raise ValueError("execution snapshot must be a dictionary")
+        event = str(execution.get("phase") or "STATE_UPDATE")
+        return self.append(execution, event)
+
     def latest(self, execution_key: str | None = None) -> dict | None:
         for record in reversed(self.load()["events"]):
             snapshot = record.get("execution") or {}
