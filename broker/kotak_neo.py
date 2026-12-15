@@ -523,10 +523,26 @@ class KotakNeo:
         return self._data_client
 
     def index_ltp(self, name: str) -> float | None:
+        """
+        Fetch an index LTP using the numeric token observed on Kotak's
+        authenticated SFeed stream. Index display names such as "NIFTY"
+        are valid WebSocket subscription names, not REST quote tokens.
+
+        This token is used only for live quotes. Historical candles continue
+        to use their independent NSE F&O Scrip Master resolution.
+        """
+        token = str(self._index_tokens.get(name, "")).strip()
+        if not token.isdigit() or int(token) <= 0:
+            raise KotakAPIError(
+                f"Kotak index quote unavailable for {name}: waiting for a "
+                "numeric instrument token from the authenticated SFeed. "
+                "Log in and wait for the first index tick."
+            )
+
         response = self.data_client().quotes(
             instrument_tokens=[
                 {
-                    "instrument_token": name,
+                    "instrument_token": token,
                     "exchange_segment": "nse_cm",
                 }
             ],
@@ -545,7 +561,8 @@ class KotakNeo:
                 return float(value)
 
         raise KotakAPIError(
-            f"Kotak quote failed for {name}: {str(response)[:200]}"
+            f"Kotak quote failed for {name} (token {token}): "
+            f"{str(response)[:200]}"
         )
 
     # -----------------------------------------------------------------------
