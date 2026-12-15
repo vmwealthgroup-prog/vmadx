@@ -309,6 +309,7 @@ class Trader:
         # If opposing legs in different sets net to zero on the same symbol, the
         # position book cannot prove each set's gross exposure, so fail closed.
         gross_sides = {}
+        result = {"status": "OK", "detail": "", "at": now_ist().strftime("%H:%M:%S"), "reason": reason}
         for key, strategy_pos in live_strategy_positions.items():
             for leg_name, sign in (("buy_leg", 1), ("sell_leg", -1)):
                 leg = strategy_pos.get(leg_name) or {}
@@ -322,8 +323,6 @@ class Trader:
                     return self._apply_reconcile(result)
                 local[symbol] = local.get(symbol, 0) + sign * qty
                 gross_sides.setdefault(symbol, set()).add(sign)
-        result = {"status": "OK", "detail": "", "at": now_ist().strftime("%H:%M:%S"), "reason": reason}
-
         if not self.kotak.logged_in:
             if local or live_strategy_positions:
                 result.update(status="UNKNOWN", detail="LIVE position on file but Kotak is not logged in")
@@ -383,7 +382,9 @@ class Trader:
     def _maybe_reconcile(self):
         if not self.kotak.logged_in:
             return
-        live_relevant = self.live or bool(self.position and self.position.get("mode") == "LIVE")
+        live_relevant = self.live or bool(self.position and self.position.get("mode") == "LIVE") or any(
+            p.get("mode") == "LIVE" for p in self.strategy_positions.values()
+        )
         if not live_relevant:
             return
         every = max(15, int(self.settings.get("reconcile_every_sec", 60)))
