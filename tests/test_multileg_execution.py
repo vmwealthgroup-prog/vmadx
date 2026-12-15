@@ -65,6 +65,7 @@ def test_second_leg_rejection_flags_first_leg_as_exposed_for_operator_recovery()
     assert result["buy_leg"]["state"] == LegState.CLOSED.value
     assert result["sell_leg"]["state"] == LegState.REJECTED.value
     assert result["recovery_required"] is True and "operator reconciliation" in result["recovery_reason"]
+    assert result["recovery_reason"].startswith("sell_leg not fully filled")
 
 def test_open_order_timeout_is_not_assumed_filled_or_cancelled():
     broker = FakeBroker([{"status":"open","filled_quantity":0,"avg_price":None,"reason":""}])
