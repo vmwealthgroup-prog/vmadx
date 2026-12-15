@@ -142,3 +142,17 @@ def test_non_positive_or_non_finite_fill_price_is_rejected(price):
             filled_quantity=1,
             average_fill_price=price,
         )
+
+
+def test_unknown_state_can_preserve_reported_fill_without_average_price():
+    item = leg()
+    item.transition(LegState.SUBMITTED, order_id="KOTAK-UNKNOWN")
+    item.transition(
+        LegState.UNKNOWN,
+        filled_quantity=20,
+        broker_status="complete",
+        error="average price missing from broker report",
+    )
+    assert item.filled_quantity == 20
+    assert item.remaining_quantity == 45
+    assert item.average_fill_price is None
