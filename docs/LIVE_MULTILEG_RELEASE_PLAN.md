@@ -57,6 +57,29 @@ does not enable LIVE execution and must not be treated as a completed execution
 engine. The tests have been added but have not yet been executed in this
 environment; no CI run has been observed for these commits.
 
+### Phase 1B — read-only four-set reconciliation (implemented, not yet tested)
+
+Updated `Trader.reconcile()` to include persisted LIVE strategy-set legs using
+signed quantities (long positive, short negative), while excluding PAPER
+positions. Successful exact matches mark the corresponding strategy legs as
+broker-verified. Mismatches and unreadable broker data pause new entries.
+
+Restored LIVE strategy positions now require Kotak login and a successful
+broker reconciliation before `start()` can resume the guardian loop. Periodic
+reconciliation also considers LIVE strategy positions, not only the legacy
+single position.
+
+**Fail-closed limitation:** Kotak's net-by-symbol position book cannot prove
+gross quantities if the same option symbol is simultaneously held long and
+short across LIVE legs. Such overlap is reported as UNKNOWN rather than
+accepted as reconciled. This is read-only work: it does not submit, cancel, or
+modify broker orders.
+
+Tests added for two-leg matches, quantity mismatch, PAPER exclusion, restored
+LIVE startup without login, restored LIVE startup mismatch, and ambiguous
+opposing gross legs. **These tests have not been executed**; no CI run has been
+observed for the latest branch commits.
+
 ## Required implementation phases
 
 ### Phase 1 — execution contract and persistence
