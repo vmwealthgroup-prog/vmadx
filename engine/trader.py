@@ -849,7 +849,8 @@ class Trader:
         buy_strike, sell_strike = atm + spec["buy_offset"], atm + spec["sell_offset"]
         buy = self.kotak.find_option("NIFTY", buy_strike, spec["option_type"], "", min_days=1)
         buy_expiry = dt.date.fromisoformat(buy["expiry_date"])
-        next_days = (buy_expiry - now_ist().date()).days + 1
+        # min_days is inclusive; add two days so the second lookup excludes the long-leg expiry itself.
+        next_days = (buy_expiry - now_ist().date()).days + 2
         sell = self.kotak.find_option("NIFTY", sell_strike, spec["option_type"], "", min_days=next_days)
         if dt.date.fromisoformat(sell["expiry_date"]) <= buy_expiry:
             raise ExpiryRuleError("Next expiry must be later than the long-leg expiry")
