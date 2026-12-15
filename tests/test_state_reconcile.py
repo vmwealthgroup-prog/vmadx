@@ -324,3 +324,91 @@ def test_legacy_position_keeps_its_saved_underlying_until_closed():
     assert restored.position is not None
     assert restored.settings["underlying"]=="BANKNIFTY"
     assert restored.settings["timeframe"]=="15m"
+
+
+
+# ---------------- four-set LIVE reconciliation ----------------
+def live_strategy_position(restored=False):
+    return {
+        "key": "A_CE", "mode": "LIVE", "qty": 65, "restored": restored,
+        "buy_leg": {"symbol": "NIFTY25DEC26000CE", "open_qty": 65},
+        "sell_leg": {"symbol": "NIFTY01JAN25200CE", "open_qty": 65},
+    }
+
+
+def test_reconcile_matches_both_legs_of_live_strategy_set():
+    bot = Trader()
+    bot.kotak = FakeKotak([
+        row("NIFTY25DEC26000CE", buy=65),
+        row("NIFTY01JAN25200CE", sell=65),
+    ])
+    bot.strategy_positions["A_CE"] = live_strategy_position()
+    result = bot.reconcile("four-set test")
+    assert result["status"] == "OK"
+    assert bot.strategy_positions["A_CE"]["buy_leg"]["broker_verified"] is True
+    assert bot.strategy_positions["A_CE"]["sell_leg"]["broker_verified"] is True
+
+
+def test_reconcile_detects_missing_or_wrong_four_set_leg_quantity():
+    bot = Trader()
+    bot.kotak = FakeKotak([
+        row("NIFTY25DEC26000CE", buy=30),
+        row("NIFTY01JAN25200CE", sell=65),
+    ])
+    bot.strategy_positions["A_CE"] = live_strategy_position()
+    result = bot.reconcile("four-set mismatch")
+    assert result["status"] == "MISMATCH"
+    assert "NIFTY25DEC26000CE: bot 65 vs broker 30" in result["detail"]
+    assert bot.entries_paused.startswith("RECONCILE MISMATCH")
+
+
+def test_reconcile_does_not_treat_paper_strategy_positions_as_broker_positions():
+    bot = Trader()
+    bot.kotak = FakeKotak([])
+    paper = live_strategy_position()
+    paper["mode"] = "PAPER"
+    bot.strategy_positions["A_CE"] = paper
+    assert bot.reconcile("paper-only")["status"] == "OK"
+
+
+def test_restored_live_strategy_cannot_start_without_kotak_login():
+    bot = Trader()
+    bot.strategy_positions["A_CE"] = live_strategy_position(restored=True)
+    bot.kotak = FakeKotak([], logged_in=False)
+    result = bot.start()
+    assert result["ok"] is False
+    assert "require Kotak login and broker reconciliation" in result["message"]
+    assert bot.running is False
+
+
+def test_restored_live_strategy_start_is_blocked_on_broker_mismatch(monkeypatch):
+    from broker.kotak_neo import KotakNeo
+    monkeypatch.setattr(
+        KotakNeo, "validate_historical_symbol",
+        lambda self, und, allow_etf_fallback=False: {"neosymbol": "nse_fo|12345", "candles": 1},
+    )
+    bot = Trader()
+    bot.strategy_positions["A_CE"] = live_strategy_position(restored=True)
+    bot.kotak = FakeKotak([])
+    result = bot.start()
+    assert result["ok"] is False
+    assert "reconciliation MISMATCH" in result["message"]
+    assert bot.running is False
+
+
+
+def test_reconcile_fails_closed_when_net_book_cannot_verify_opposing_gross_legs():
+    bot = Trader()
+    bot.kotak = FakeKotak([row("NIFTY25DEC26000CE", buy=65)])
+    first = live_strategy_position()
+    first["sell_leg"]["symbol"] = "NIFTY25DEC26000CE"
+    second = {
+        "key": "B_CE", "mode": "LIVE", "qty": 65,
+        "buy_leg": {"symbol": "NIFTY25DEC26000CE", "open_qty": 65},
+        "sell_leg": {"symbol": "NIFTY01JAN25200CE", "open_qty": 0},
+    }
+    bot.strategy_positions.update({"A_CE": first, "B_CE": second})
+    result = bot.reconcile("gross exposure ambiguity")
+    assert result["status"] == "UNKNOWN"
+    assert "cannot verify offsetting gross LIVE legs" in result["detail"]
+    assert bot.entries_paused.startswith("RECONCILE UNKNOWN")

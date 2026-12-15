@@ -25,7 +25,7 @@ class LegState(str, Enum):
 
 
 _ALLOWED_TRANSITIONS = {
-    LegState.NOT_SUBMITTED: {LegState.SUBMITTED, LegState.REJECTED},
+    LegState.NOT_SUBMITTED: {LegState.SUBMITTED, LegState.REJECTED, LegState.UNKNOWN},
     LegState.SUBMITTED: {
         LegState.OPEN, LegState.PARTIAL, LegState.CANCEL_PENDING,
         LegState.CLOSED, LegState.UNKNOWN, LegState.REJECTED,
@@ -85,15 +85,15 @@ class LegExecution:
         self.state = LegState(self.state)
         if self.updated_at == "":
             self.updated_at = _utc_now()
-        self._validate_fill(self.filled_quantity, self.average_fill_price)
+        self._validate_fill(self.filled_quantity, self.average_fill_price, require_price=self.state is not LegState.UNKNOWN)
 
     @staticmethod
-    def _validate_fill(quantity: int, price: Optional[float]) -> None:
+    def _validate_fill(quantity: int, price: Optional[float], *, require_price: bool = True) -> None:
         if isinstance(quantity, bool) or int(quantity) != quantity or int(quantity) < 0:
             raise ValueError("filled_quantity must be a non-negative integer")
         if price is not None and (not isfinite(float(price)) or float(price) <= 0):
             raise ValueError("average_fill_price must be finite and positive when supplied")
-        if int(quantity) > 0 and price is None:
+        if require_price and int(quantity) > 0 and price is None:
             raise ValueError("average_fill_price is required when quantity is filled")
 
     @property
@@ -127,7 +127,7 @@ class LegExecution:
             if average_fill_price is None and next_filled == self.filled_quantity
             else average_fill_price
         )
-        self._validate_fill(next_filled, next_price)
+        self._validate_fill(next_filled, next_price, require_price=target is not LegState.UNKNOWN)
 
         if int(next_filled) < self.filled_quantity:
             raise ValueError("filled_quantity cannot decrease")

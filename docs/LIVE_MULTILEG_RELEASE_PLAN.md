@@ -57,6 +57,59 @@ does not enable LIVE execution and must not be treated as a completed execution
 engine. The tests have been added but have not yet been executed in this
 environment; no CI run has been observed for these commits.
 
+### Phase 1B — read-only four-set reconciliation (implemented, not yet tested)
+
+Updated `Trader.reconcile()` to include persisted LIVE strategy-set legs using
+signed quantities (long positive, short negative), while excluding PAPER
+positions. Successful exact matches mark the corresponding strategy legs as
+broker-verified. Mismatches and unreadable broker data pause new entries.
+
+Restored LIVE strategy positions now require Kotak login and a successful
+broker reconciliation before `start()` can resume the guardian loop. Periodic
+reconciliation also considers LIVE strategy positions, not only the legacy
+single position.
+
+**Fail-closed limitation:** Kotak's net-by-symbol position book cannot prove
+gross quantities if the same option symbol is simultaneously held long and
+short across LIVE legs. Such overlap is reported as UNKNOWN rather than
+accepted as reconciled. This is read-only work: it does not submit, cancel, or
+modify broker orders.
+
+Tests added for two-leg matches, quantity mismatch, PAPER exclusion, restored
+LIVE startup without login, restored LIVE startup mismatch, and ambiguous
+opposing gross legs. The GitHub Actions test workflow now includes this QA
+branch. **These tests have not been executed**; no CI run has been observed
+for the latest branch commits.
+
+### Phase 2A — isolated sequential entry coordinator (implemented, integration pending)
+
+Added `engine/multileg_execution.py` and fake-broker tests. The coordinator
+requires explicit opt-in, a broker dependency, positive explicit LIMIT prices,
+and a persistence callback. It records intent before submission, submits the
+BUY leg first, and submits the SELL leg only after the BUY is fully confirmed.
+It does not retry, auto-cancel, or auto-flatten.
+
+Partial fills, open orders, rejected second legs, missing order IDs, transport
+timeouts, inconsistent status data, and missing average fill prices all stop
+the sequence and persist `RECOVERY_REQUIRED`. Unknown broker fill quantities
+are retained even when the average price is unavailable. Persistence failure
+before submission prevents any broker call.
+
+The coordinator is **not wired into Trader**, has not been used against Kotak,
+and does not enable LIVE. Automatic recovery/flattening remains intentionally
+unimplemented until a separate, tested order-attempt and position-reconciliation
+design is approved. This avoids a blind rollback order while the original order
+may still be working.
+
+During CI, a pre-existing spread test exposed an expiry-selection boundary:
+the second option lookup could include the long-leg expiry. Updated the minimum
+days calculation to exclude that expiry. The first coordinator test run found
+and fixed a test-source syntax error and a recovery-reason overwrite. The
+latest full GitHub Actions run for commit
+`b0c26dcd2d8efcb5d64093a60c922df84bb3368e` completed successfully:
+`213 passed, 1 warning`. Earlier CI attempts failed before these corrections
+and are superseded by this successful run.
+
 ## Required implementation phases
 
 ### Phase 1 — execution contract and persistence

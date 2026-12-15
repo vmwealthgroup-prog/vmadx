@@ -6,6 +6,7 @@ on:
       - repair/live-feed-paper-execution
       - institutional-hardening
       - fix/kotak-historical-rate-limit
+      - feature/kotak-live-multileg-qa
   pull_request:
     branches:
       - main
