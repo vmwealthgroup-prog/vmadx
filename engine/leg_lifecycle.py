@@ -25,7 +25,7 @@ class LegState(str, Enum):
 
 
 _ALLOWED_TRANSITIONS = {
-    LegState.NOT_SUBMITTED: {LegState.SUBMITTED, LegState.REJECTED},
+    LegState.NOT_SUBMITTED: {LegState.SUBMITTED, LegState.REJECTED, LegState.UNKNOWN},
     LegState.SUBMITTED: {
         LegState.OPEN, LegState.PARTIAL, LegState.CANCEL_PENDING,
         LegState.CLOSED, LegState.UNKNOWN, LegState.REJECTED,
