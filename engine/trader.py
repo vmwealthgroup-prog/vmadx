@@ -339,7 +339,7 @@ class Trader:
         prefixes = tuple(u.upper() for u in config.UNDERLYINGS)
         broker = {sym: q for sym, q in net.items() if q != 0 and sym.startswith(prefixes)}
         problems = []
-        ambiguous = [sym for sym, sides in gross_sides.items() if len(sides) > 1 and local.get(sym, 0) == 0]
+        ambiguous = [sym for sym, sides in gross_sides.items() if len(sides) > 1]
         if ambiguous:
             result.update(status="UNKNOWN", detail="Net position book cannot verify offsetting gross LIVE legs: " + ", ".join(sorted(ambiguous)))
             return self._apply_reconcile(result)
