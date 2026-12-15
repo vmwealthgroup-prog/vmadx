@@ -81,8 +81,9 @@ class MultiLegEntryCoordinator:
                                  ("sell_leg", execution.sell_leg, execution.sell_limit_price)):
             self._submit_and_confirm(execution, name, leg, price)
             if leg.state is not LegState.CLOSED:
-                self._require_recovery(execution,
-                    f"{name} ended in {leg.state.value}; do not submit another leg")
+                if not execution.recovery_required:
+                    self._require_recovery(execution,
+                        f"{name} ended in {leg.state.value}; do not submit another leg")
                 return execution.to_dict()
         execution.phase = "OPEN"
         self._save(execution, "ENTRY_BOTH_LEGS_CONFIRMED")
