@@ -394,3 +394,21 @@ def test_restored_live_strategy_start_is_blocked_on_broker_mismatch(monkeypatch)
     assert result["ok"] is False
     assert "reconciliation MISMATCH" in result["message"]
     assert bot.running is False
+
+
+
+def test_reconcile_fails_closed_when_net_book_cannot_verify_opposing_gross_legs():
+    bot = Trader()
+    bot.kotak = FakeKotak([row("NIFTY25DEC26000CE", buy=65)])
+    first = live_strategy_position()
+    first["sell_leg"]["symbol"] = "NIFTY25DEC26000CE"
+    second = {
+        "key": "B_CE", "mode": "LIVE", "qty": 65,
+        "buy_leg": {"symbol": "NIFTY25DEC26000CE", "open_qty": 65},
+        "sell_leg": {"symbol": "NIFTY01JAN25200CE", "open_qty": 0},
+    }
+    bot.strategy_positions.update({"A_CE": first, "B_CE": second})
+    result = bot.reconcile("gross exposure ambiguity")
+    assert result["status"] == "UNKNOWN"
+    assert "cannot verify offsetting gross LIVE legs" in result["detail"]
+    assert bot.entries_paused.startswith("RECONCILE UNKNOWN")
