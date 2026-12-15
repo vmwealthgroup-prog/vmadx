@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
+from math import isfinite
 from typing import Optional
 
 
@@ -90,8 +91,8 @@ class LegExecution:
     def _validate_fill(quantity: int, price: Optional[float]) -> None:
         if isinstance(quantity, bool) or int(quantity) != quantity or int(quantity) < 0:
             raise ValueError("filled_quantity must be a non-negative integer")
-        if price is not None and float(price) <= 0:
-            raise ValueError("average_fill_price must be positive when supplied")
+        if price is not None and (not isfinite(float(price)) or float(price) <= 0):
+            raise ValueError("average_fill_price must be finite and positive when supplied")
         if int(quantity) > 0 and price is None:
             raise ValueError("average_fill_price is required when quantity is filled")
 
@@ -118,6 +119,8 @@ class LegExecution:
             )
 
         next_order_id = str(order_id).strip() if order_id is not None else self.order_id
+        if self.order_id and next_order_id and next_order_id != self.order_id:
+            raise ValueError("broker order_id cannot change within one order lifecycle")
         next_filled = self.filled_quantity if filled_quantity is None else filled_quantity
         next_price = (
             self.average_fill_price
