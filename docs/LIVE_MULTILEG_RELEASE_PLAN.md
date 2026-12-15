@@ -77,8 +77,9 @@ modify broker orders.
 
 Tests added for two-leg matches, quantity mismatch, PAPER exclusion, restored
 LIVE startup without login, restored LIVE startup mismatch, and ambiguous
-opposing gross legs. **These tests have not been executed**; no CI run has been
-observed for the latest branch commits.
+opposing gross legs. The GitHub Actions test workflow now includes this QA
+branch. **These tests have not been executed**; no CI run has been observed
+for the latest branch commits.
 
 ## Required implementation phases
 
