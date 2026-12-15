@@ -37,6 +37,26 @@ margin requirements and a conservative worst-case exposure limit for every
 strategy set. A daily-loss software trigger is not a substitute for a margin
 or maximum-loss bound.
 
+## Progress update
+
+### Phase 1A — standalone execution lifecycle model (implemented, not yet integrated)
+
+Added `engine/leg_lifecycle.py` and `tests/test_leg_lifecycle.py`.
+
+The model defines the required states, validates legal transitions, prevents
+filled-quantity regression/overfill, requires broker order IDs for confirmed
+submission/open/partial/closed states, rejects non-finite or non-positive fill
+prices, and prevents an order ID changing during one order lifecycle. An
+UNKNOWN order can only be resolved by broker evidence; it cannot transition
+back to SUBMITTED, preventing a blind duplicate submission.
+
+**Important limitation:** this is currently a standalone, broker-agnostic
+primitive. It is not yet connected to `Trader.strategy_positions`, disk
+persistence, Kotak order submission, or broker reconciliation. Therefore it
+does not enable LIVE execution and must not be treated as a completed execution
+engine. The tests have been added but have not yet been executed in this
+environment; no CI run has been observed for these commits.
+
 ## Required implementation phases
 
 ### Phase 1 — execution contract and persistence
